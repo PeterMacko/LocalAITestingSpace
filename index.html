@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Local AI Testing Space – games written by a local Qwen4 on a 6 GB laptop GPU</title>
+<style>
+  :root { --bg:#0f1115; --card:#181b22; --fg:#e8eaf0; --muted:#9aa3b2; --accent:#5eead4; --border:#2a2f3a; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; background:var(--bg); color:var(--fg); line-height:1.55; }
+  main { max-width: 920px; margin: 0 auto; padding: 40px 20px 60px; }
+  h1 { font-size: 1.8rem; margin: 0 0 6px; }
+  .sub { color: var(--muted); margin: 0 0 28px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; }
+  .card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 18px; }
+  .card h2 { font-size: 1.1rem; margin: 0 0 6px; }
+  .tag { display:inline-block; font-size:.75rem; padding:2px 8px; border-radius:99px; border:1px solid var(--border); color:var(--muted); margin-right:4px; }
+  .ok { color:#4ade80; border-color:#14532d; } .warn { color:#fbbf24; border-color:#713f12; }
+  a { color: var(--accent); } .links a { margin-right: 12px; }
+  p.card-text { color: var(--muted); font-size: .92rem; margin: 10px 0; }
+  footer { margin-top: 36px; color: var(--muted); font-size: .85rem; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Local AI Testing Space</h1>
+  <p class="sub">Small apps and games written end to end by <b>Qwen4-35B-A3B running locally</b> on a laptop with an RTX&nbsp;3060 (6&nbsp;GB) and 32&nbsp;GB RAM, driven by the Hermes agent. Every task had a written spec; every result was checked by an independent browser test suite.<br>
+  <i>SK: Malé aplikácie a hry, ktoré od začiatku do konca napísal lokálny model Qwen4 na notebooku so 6 GB grafikou. Každá úloha mala zadanie a výsledok overili nezávislé testy v prehliadači.</i></p>
+
+  <div class="grid">
+    <div class="card">
+      <h2>Tetris</h2>
+      <span class="tag">Strata · IQ3 · high</span><span class="tag ok">35 / 36 tests</span>
+      <p class="card-text">13 rules + a test API (forced piece queue, manual gravity ticks). Written in 18.5 min. The one failure: a vertical I piece cannot rotate at the left wall.</p>
+      <div class="links"><a href="games/tetris/">Play</a><a href="games/tetris/PROMPT.md">Prompt</a></div>
+    </div>
+    <div class="card">
+      <h2>Expense tracker – bug fix</h2>
+      <span class="tag">Strata · IQ3 · high</span><span class="tag ok">17 / 17 tests</span>
+      <p class="card-text">An existing app with 5 planted bugs (described as user reports) + one new feature (monthly budgets). Fixed with targeted edits in 4 min 44 s.</p>
+      <div class="links"><a href="games/expense-tracker/original/">Buggy original</a><a href="games/expense-tracker/fixed/">Fixed</a><a href="games/expense-tracker/PROMPT.md">Prompt</a></div>
+    </div>
+    <div class="card">
+      <h2>Treasure path – IQ3 on Strata</h2>
+      <span class="tag">Strata · IQ3 · high</span><span class="tag ok">17 / 17 rules</span>
+      <p class="card-text">Plan a path of arrows on a 4×4 board, then run it to the treasure. 461 lines in 11 min 25 s, every rule passed.</p>
+      <div class="links"><a href="games/treasure-path-iq3/">Play</a><a href="games/treasure-path-iq3/PROMPT.md">Prompt</a></div>
+    </div>
+    <div class="card">
+      <h2>Treasure path – IQ2 on llama.cpp</h2>
+      <span class="tag">llama.cpp · IQ2_XXS</span><span class="tag warn">3 bugs + 1 rule missed</span>
+      <p class="card-text">The same prompt on the first setup (2-bit model, 16 GB RAM). Faster (about 7 min) but wrong in places – kept here for comparison.</p>
+      <div class="links"><a href="games/treasure-path-iq2/">Play</a><a href="games/treasure-path-iq2/PROMPT.md">Prompt</a></div>
+    </div>
+  </div>
+
+  <footer>
+    Part of the <b>Project 22</b> write-up about running Qwen4 on a 4–5 year old laptop GPU. Camera-analysis code: <a href="https://github.com/PeterMacko/CameraDetectionStuff">CameraDetectionStuff</a>. License: MIT.
+  </footer>
+</main>
+</body>
+</html>

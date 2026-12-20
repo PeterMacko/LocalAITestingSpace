@@ -1,0 +1,499 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tetris</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    background: #0f172a;
+    color: #e2e8f0;
+    font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+  h1 {
+    font-size: 22px;
+    letter-spacing: 6px;
+    margin: 14px 0 16px;
+    font-weight: 600;
+    color: #94a3b8;
+  }
+  /* Board centered, side panel on the right */
+  #layout { display: flex; gap: 20px; align-items: flex-start; }
+  #board {
+    display: block;
+    background: #111827;
+    border: 2px solid #334155;
+    border-radius: 6px;
+  }
+  #side { width: 170px; display: flex; flex-direction: column; gap: 12px; }
+  .panel { background: #1e293b; border-radius: 6px; padding: 10px 12px; }
+  .label {
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 1.5px;
+    color: #94a3b8;
+  }
+  .value { font-size: 22px; font-weight: 700; margin-top: 2px; }
+  #next { display: block; margin-top: 6px; background: #0f172a; border-radius: 4px; }
+  #message {
+    min-height: 26px;
+    font-size: 18px;
+    font-weight: 700;
+    color: #fbbf24;
+    text-align: center;
+    letter-spacing: 1px;
+  }
+  #help {
+    margin-top: 16px;
+    max-width: 500px;
+    text-align: center;
+    font-size: 12px;
+    line-height: 2;
+    color: #64748b;
+  }
+  kbd {
+    background: #334155;
+    color: #e2e8f0;
+    border-radius: 3px;
+    padding: 1px 6px;
+    font-size: 11px;
+    font-family: inherit;
+  }
+</style>
+</head>
+<body>
+
+<h1>TETRIS</h1>
+
+<div id="layout">
+  <canvas id="board" width="300" height="600"></canvas>
+  <div id="side">
+    <div class="panel"><div class="label">Score</div><div class="value" id="score">0</div></div>
+    <div class="panel"><div class="label">Lines</div><div class="value" id="lines">0</div></div>
+    <div class="panel"><div class="label">Level</div><div class="value" id="level">1</div></div>
+    <div class="panel"><div class="label">Next</div><canvas id="next" width="136" height="80"></canvas></div>
+    <div id="message"></div>
+  </div>
+</div>
+
+<div id="help">
+  <kbd>&larr;</kbd>/<kbd>&rarr;</kbd> move &nbsp;&middot;&nbsp;
+  <kbd>&darr;</kbd> soft drop &nbsp;&middot;&nbsp;
+  <kbd>&uarr;</kbd> or <kbd>x</kbd> rotate CW &nbsp;&middot;&nbsp;
+  <kbd>z</kbd> rotate CCW<br>
+  <kbd>space</kbd> hard drop &nbsp;&middot;&nbsp;
+  <kbd>p</kbd> pause &nbsp;&middot;&nbsp;
+  <kbd>r</kbd> restart
+</div>
+
+<script>
+'use strict';
+
+/* =====================================================================
+ * CONSTANTS
+ * ===================================================================== */
+
+const COLS = 10;
+const ROWS = 20;
+const CELL = 30;                       // pixel size of one board cell
+const TYPES = ['I', 'O', 'T', 'S', 'Z', 'J', 'L'];
+
+// Each tetromino has its own color
+const COLORS = {
+  I: '#22d3ee',  // cyan
+  O: '#facc15',  // yellow
+  T: '#a78bfa',  // purple
+  S: '#4ade80',  // green
+  Z: '#f87171',  // red
+  J: '#60a5fa',  // blue
+  L: '#fb923c'   // orange
+};
+
+// Points for N lines cleared at once (multiplied by the level at clear time)
+const LINE_SCORES = { 1: 100, 2: 300, 3: 500, 4: 800 };
+
+/* Piece geometry.
+ * Each piece is stored as cells relative to the top-left corner of its
+ * bounding box (3x3 for most pieces, 4x4 for I, 2x2 for O - like SRS).
+ * Rotation is a 90-degree clockwise rotation inside the box:
+ *     (r, c) -> (c, box - 1 - r)
+ * All four rotation states are precomputed; spawn orientation is state 0.
+ * The O piece is flagged `fixed` and never rotates. */
+const DEFS = {
+  I: { box: 4, spawnCol: 3, cells: [[0,0],[0,1],[0,2],[0,3]] },
+  O: { box: 2, spawnCol: 4, cells: [[0,0],[0,1],[1,0],[1,1]], fixed: true },
+  T: { box: 3, spawnCol: 3, cells: [[0,1],[1,0],[1,1],[1,2]] },
+  S: { box: 3, spawnCol: 3, cells: [[0,1],[0,2],[1,0],[1,1]] },
+  Z: { box: 3, spawnCol: 3, cells: [[0,0],[0,1],[1,1],[1,2]] },
+  J: { box: 3, spawnCol: 3, cells: [[0,0],[1,0],[1,1],[1,2]] },
+  L: { box: 3, spawnCol: 3, cells: [[0,2],[1,0],[1,1],[1,2]] }
+};
+
+// Precompute the 4 rotation states for every piece
+function cwRotate(cells, box) {
+  return cells.map(([r, c]) => [c, box - 1 - r]);
+}
+const STATES = {};
+for (const t of TYPES) {
+  const all = [DEFS[t].cells];
+  for (let i = 1; i < 4; i++) all.push(cwRotate(all[i - 1], DEFS[t].box));
+  STATES[t] = DEFS[t].fixed ? [DEFS[t].cells] : all;
+}
+
+/* =====================================================================
+ * GAME STATE
+ * ===================================================================== */
+
+let board;             // 20 rows x 10 cols of '.' or a piece-type letter
+let bag;               // remaining types of the current 7-bag
+let upcoming;          // forced queue installed by setQueue()
+let piece;             // { type, row, col, rot } - box origin + rotation index
+let score = 0, lines = 0, level = 1;
+let paused = false, gameOver = false;
+let autoGravity = true;      // toggled by autoDrop()
+let gravityTimer = null;
+
+function emptyBoard() {
+  return Array.from({ length: ROWS }, () => Array(COLS).fill('.'));
+}
+
+/* ----- 7-bag randomizer + forced queue ------------------------------ */
+
+function refillBag() {
+  const b = TYPES.slice();
+  for (let i = b.length - 1; i > 0; i--) {          // Fisher-Yates shuffle
+    const j = Math.floor(Math.random() * (i + 1));
+    [b[i], b[j]] = [b[j], b[i]];
+  }
+  bag = b;
+}
+
+// Take the next piece: forced queue first, then the 7-bag.
+function takeNext() {
+  if (upcoming.length) return upcoming.shift();
+  if (!bag.length) refillBag();
+  return bag.shift();
+}
+
+// Peek at the next piece without consuming it.
+function peekNext() {
+  if (upcoming.length) return upcoming[0];
+  if (!bag.length) refillBag();
+  return bag[0];
+}
+
+/* ----- collision ------------------------------------------------------ */
+
+function collides(p) {
+  for (const [dr, dc] of STATES[p.type][p.rot]) {
+    const r = p.row + dr, c = p.col + dc;
+    if (r < 0 || r >= ROWS || c < 0 || c >= COLS) return true;
+    if (board[r][c] !== '.') return true;
+  }
+  return false;
+}
+
+/* ----- movement ------------------------------------------------------- */
+
+function tryMove(dr, dc) {
+  const cand = { type: piece.type, row: piece.row + dr, col: piece.col + dc, rot: piece.rot };
+  if (collides(cand)) return false;
+  piece.row += dr;
+  piece.col += dc;
+  return true;
+}
+
+/* Rotate clockwise (dir=1) or counter-clockwise (dir=-1) inside the
+ * bounding box. If the new position collides, try horizontal shifts in
+ * the order 0, -1, +1, -2, +2 and use the first that fits. */
+function rotate(dir) {
+  if (gameOver || piece.type === 'O') return false;   // O never rotates
+  const rot = (piece.rot + dir + 4) % 4;
+  for (const off of [0, -1, 1, -2, 2]) {
+    const cand = { type: piece.type, row: piece.row, col: piece.col + off, rot };
+    if (!collides(cand)) {
+      piece.rot = rot;
+      piece.col += off;
+      return true;
+    }
+  }
+  return false;
+}
+
+/* ----- gravity / timer ------------------------------------------------ */
+
+function gravityInterval() {
+  return Math.max(100, 800 - (level - 1) * 70);
+}
+
+function stopGravityTimer() {
+  if (gravityTimer) { clearTimeout(gravityTimer); gravityTimer = null; }
+}
+
+function scheduleGravity() {
+  stopGravityTimer();
+  if (autoGravity && !paused && !gameOver) {
+    gravityTimer = setTimeout(function loop() {
+      gravityStep();
+      scheduleGravity();
+    }, gravityInterval());
+  }
+}
+
+// One gravity step: move down one row, or lock if it cannot move.
+function gravityStep() {
+  if (paused || gameOver) return;
+  if (!tryMove(1, 0)) lockPiece();
+}
+
+/* ----- locking, line clears, spawning --------------------------------- */
+
+function lockPiece() {
+  // Stamp the piece onto the board
+  for (const [dr, dc] of STATES[piece.type][piece.rot]) {
+    const r = piece.row + dr, c = piece.col + dc;
+    if (r >= 0 && r < ROWS && c >= 0 && c < COLS) board[r][c] = piece.type;
+  }
+  clearLines();
+  piece = null;
+  spawnNext();
+  updateUI();
+}
+
+function clearLines() {
+  const remaining = board.filter(row => row.some(ch => ch === '.'));
+  const n = ROWS - remaining.length;
+  if (n === 0) return;
+  // Score uses the level BEFORE the clear, per the rules
+  score += LINE_SCORES[n] * level;
+  lines += n;
+  level = 1 + Math.floor(lines / 10);
+  // Remove full rows; rows above move down
+  board = Array.from({ length: n }, () => Array(COLS).fill('.'))
+    .concat(remaining);
+}
+
+function spawnNext() {
+  spawnPiece(takeNext());
+}
+
+function spawnPiece(type) {
+  piece = { type, row: 0, col: DEFS[type].spawnCol, rot: 0 };
+  if (collides(piece)) {
+    // Spawn overlaps locked blocks -> game over, gravity stops
+    gameOver = true;
+    stopGravityTimer();
+  }
+}
+
+/* ----- drop actions ---------------------------------------------------- */
+
+function softDrop() {
+  if (!tryMove(1, 0)) lockPiece();     // cannot move -> lock immediately
+  else score += 1;                     // +1 per row actually moved
+}
+
+function hardDrop() {
+  let moved = 0;
+  while (tryMove(1, 0)) moved++;
+  score += moved * 2;                  // +2 per row moved
+  lockPiece();                         // lock immediately
+}
+
+/* ----- pause / restart -------------------------------------------------- */
+
+function togglePause() {
+  if (gameOver) return;
+  paused = !paused;
+  if (paused) stopGravityTimer(); else scheduleGravity();
+  updateUI();
+}
+
+function restart() {
+  board = emptyBoard();
+  score = 0; lines = 0; level = 1;
+  bag = []; upcoming = [];
+  paused = false; gameOver = false;
+  spawnPiece(takeNext());              // fresh 7-bag
+  scheduleGravity();
+  updateUI();
+}
+
+/* ----- keyboard --------------------------------------------------------- */
+
+const HANDLED_KEYS = new Set([
+  ' ', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown',
+  'p', 'P', 'r', 'R', 'x', 'X', 'z', 'Z'
+]);
+
+function press(key) {
+  const k = key.length === 1 ? key.toLowerCase() : key;
+  if (k === 'r') { restart(); return; }        // restart works anytime
+  if (gameOver) return;                        // only restart allowed
+  if (k === 'p') { togglePause(); return; }
+  if (paused) return;                          // movement ignored while paused
+  switch (k) {
+    case 'ArrowLeft':  tryMove(0, -1); break;
+    case 'ArrowRight': tryMove(0, 1);  break;
+    case 'ArrowDown':  softDrop();     break;
+    case 'ArrowUp': case 'x': rotate(1);  break;   // clockwise
+    case 'z': rotate(-1);                 break;   // counter-clockwise
+    case ' ': hardDrop();                 break;
+    default: return;
+  }
+  updateUI();
+}
+
+document.addEventListener('keydown', e => {
+  if (HANDLED_KEYS.has(e.key)) e.preventDefault();
+  press(e.key);
+});
+
+/* =====================================================================
+ * RENDERING (canvas)
+ * ===================================================================== */
+
+const boardCanvas = document.getElementById('board');
+const bctx = boardCanvas.getContext('2d');
+const nextCanvas = document.getElementById('next');
+const nctx = nextCanvas.getContext('2d');
+
+function drawBoard() {
+  const w = boardCanvas.width, h = boardCanvas.height;
+  bctx.fillStyle = '#111827';
+  bctx.fillRect(0, 0, w, h);
+
+  // subtle grid lines
+  bctx.strokeStyle = 'rgba(148,163,184,0.12)';
+  bctx.lineWidth = 1;
+  bctx.beginPath();
+  for (let c = 1; c < COLS; c++) {
+    bctx.moveTo(c * CELL + 0.5, 0);
+    bctx.lineTo(c * CELL + 0.5, h);
+  }
+  for (let r = 1; r < ROWS; r++) {
+    bctx.moveTo(0, r * CELL + 0.5);
+    bctx.lineTo(w, r * CELL + 0.5);
+  }
+  bctx.stroke();
+
+  // locked blocks (letter -> its color)
+  for (let r = 0; r < ROWS; r++) {
+    for (let c = 0; c < COLS; c++) {
+      const ch = board[r][c];
+      if (ch !== '.') {
+        bctx.fillStyle = COLORS[ch] || '#94a3b8';
+        bctx.fillRect(c * CELL + 1, r * CELL + 1, CELL - 2, CELL - 2);
+      }
+    }
+  }
+
+  // falling piece
+  if (piece) {
+    bctx.fillStyle = COLORS[piece.type];
+    for (const [dr, dc] of STATES[piece.type][piece.rot]) {
+      bctx.fillRect((piece.col + dc) * CELL + 1, (piece.row + dr) * CELL + 1, CELL - 2, CELL - 2);
+    }
+  }
+}
+
+function drawNext() {
+  nctx.fillStyle = '#0f172a';
+  nctx.fillRect(0, 0, nextCanvas.width, nextCanvas.height);
+  const t = peekNext();
+  const cells = STATES[t][0];
+  const S = 26;
+  let minR = 9, maxR = -9, minC = 9, maxC = -9;
+  for (const [r, c] of cells) {
+    if (r < minR) minR = r;
+    if (r > maxR) maxR = r;
+    if (c < minC) minC = c;
+    if (c > maxC) maxC = c;
+  }
+  const w = (maxC - minC + 1) * S, h = (maxR - minR + 1) * S;
+  const ox = (nextCanvas.width - w) / 2 - minC * S;
+  const oy = (nextCanvas.height - h) / 2 - minR * S;
+  nctx.fillStyle = COLORS[t];
+  for (const [r, c] of cells) {
+    nctx.fillRect(ox + c * S + 1, oy + r * S + 1, S - 2, S - 2);
+  }
+}
+
+function updateUI() {
+  document.getElementById('score').textContent = score;
+  document.getElementById('lines').textContent = lines;
+  document.getElementById('level').textContent = level;
+  document.getElementById('message').textContent =
+    gameOver ? 'Game Over' : (paused ? 'Paused' : '');
+  drawBoard();
+  drawNext();
+}
+
+/* =====================================================================
+ * TEST API  (window.tetris)
+ * ===================================================================== */
+
+function state() {
+  return {
+    board: board.map(row => row.join('')),
+    piece: piece ? {
+      type: piece.type,
+      cells: STATES[piece.type][piece.rot].map(([dr, dc]) => [piece.row + dr, piece.col + dc])
+    } : null,
+    next: peekNext(),
+    score: score,
+    lines: lines,
+    level: level,
+    paused: paused,
+    gameOver: gameOver
+  };
+}
+
+function autoDrop(on) {
+  autoGravity = !!on;
+  if (autoGravity) scheduleGravity(); else stopGravityTimer();
+}
+
+function tick() {
+  gravityStep();
+  updateUI();
+}
+
+function setBoard(rows) {
+  // Replace locked blocks only; the falling piece is not changed.
+  const b = [];
+  for (let i = 0; i < ROWS; i++) {
+    const src = (rows && rows[i] !== undefined) ? rows[i] : '..........';
+    b.push(src.padEnd(COLS, '.').slice(0, COLS).split(''));
+  }
+  board = b;
+  updateUI();
+}
+
+function setQueue(types) {
+  if (!Array.isArray(types) || types.length === 0) return;
+  upcoming = types.slice();
+  piece = null;                       // discard the falling piece
+  spawnPiece(upcoming.shift());       // spawn the first type right now
+  scheduleGravity();
+  updateUI();
+}
+
+window.tetris = { state, autoDrop, tick, setBoard, setQueue };
+
+/* =====================================================================
+ * START
+ * ===================================================================== */
+
+restart();
+</script>
+</body>
+</html>
