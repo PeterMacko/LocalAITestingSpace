@@ -27,7 +27,7 @@ The same `PROMPT.md` (17 rules) through the same Hermes agent, checked by the sa
 | Cost | electricity only | $0.43 | $0.44 |
 
 - Both Opus models have the same API price ($4 / $20 per million input / output tokens, $0.20 cached reads). Most of the input is the agent's own system prompt and tool definitions, re-read from cache on every call; the game itself is about 11K output tokens.
-- Opus 5.5 also played its game in a headless browser before answering (more calls, longer run). Opus 5.6 drew the player and treasure as layers that glide between cells with a CSS animation and documented edge cases (bump on the last move while on the treasure, key repeat).
+- Both models played their game in a headless browser before answering. Opus 5.5 needed more API calls for it (8 vs 5). Opus 5.6 drew the player and treasure as layers that glide between cells with a CSS animation and documented edge cases (bump on the last move while on the treasure, key repeat).
 - The local Qwen run was done on an earlier Strata engine (0.1.84); prompt reading is about 2× faster on the current engine.
 
 ## Notes on the tests
