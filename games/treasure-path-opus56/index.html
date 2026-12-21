@@ -1,0 +1,383 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Treasure Path</title>
+<style>
+  * { box-sizing: border-box; }
+
+  body {
+    margin: 0;
+    padding: 24px 16px;
+    font-family: system-ui, sans-serif;
+    color: #1f2937;
+    background: #f3f4f6;
+  }
+
+  main {
+    --board: min(360px, 100%);
+    max-width: 420px;
+    margin: 0 auto;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 14px;
+    text-align: center;
+  }
+
+  h1 { margin: 0; font-size: 1.6rem; }
+  .hint { margin: 0; color: #4b5563; font-size: .95rem; }
+
+  /* ---------- Board ---------- */
+  .board {
+    position: relative;
+    width: var(--board);
+    aspect-ratio: 1;
+    display: grid;
+    grid-template: repeat(4, 1fr) / repeat(4, 1fr);
+    background: #fff;
+    outline: 2px solid #9ca3af;
+    border-radius: 4px;
+  }
+  .cell { border: 1px solid #e5e7eb; }
+  .cell.start { background: #eef2ff; }
+
+  /* Pieces lie on top of the grid; each is exactly one cell in size,
+     so translate(100%) moves a piece by one cell. */
+  .piece {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 25%;
+    height: 25%;
+    display: grid;
+    place-items: center;
+    font-size: 2.6rem;
+    line-height: 1;
+    pointer-events: none;
+  }
+  .piece span { transition: transform .2s; }
+  .player.animated { transition: transform .3s ease-in-out; }
+
+  /* When both share a cell, the treasure shrinks into the corner. */
+  .treasure.shared span { transform: translate(50%, -50%) scale(.5); }
+
+  /* Small nudge towards the wall on a bump. */
+  .player.bump span { animation: bump .3s; }
+  @keyframes bump {
+    50% { transform: translate(var(--dx), var(--dy)); }
+  }
+
+  /* ---------- Messages ---------- */
+  .bump-message {
+    height: 1.4em;
+    font-weight: 700;
+    color: #b45309;
+    visibility: hidden;
+  }
+  .bump-message.visible { visibility: visible; }
+
+  .result {
+    width: 100%;
+    min-height: 76px;
+    padding: 12px;
+    border-radius: 8px;
+    background: #e5e7eb;
+  }
+  .result strong { display: block; font-size: 1.2rem; }
+  .result.success { background: #d1fae5; color: #065f46; }
+  .result.failed  { background: #fee2e2; color: #991b1b; }
+
+  /* ---------- Path block ---------- */
+  .path-block {
+    width: 100%;
+    padding: 12px;
+    background: #fff;
+    border: 1px solid #d1d5db;
+    border-radius: 8px;
+  }
+  .path-block h2 { margin: 0 0 8px; font-size: 1.05rem; }
+  .path {
+    min-height: 34px;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    align-items: center;
+    gap: 4px;
+  }
+  .arrow {
+    width: 32px;
+    height: 32px;
+    display: grid;
+    place-items: center;
+    font-size: 1.3rem;
+    border-radius: 6px;
+  }
+  .arrow.current { background: #fbbf24; font-weight: 700; }
+  .empty { color: #6b7280; }
+  .count { margin: 8px 0 0; font-size: .95rem; }
+
+  /* ---------- Buttons ---------- */
+  .row { width: 100%; display: flex; gap: 8px; }
+  button {
+    flex: 1;
+    padding: 11px 6px;
+    font: inherit;
+    color: inherit;
+    background: #fff;
+    border: 1px solid #9ca3af;
+    border-radius: 8px;
+    cursor: pointer;
+  }
+  button:hover:enabled { background: #eef2ff; }
+  button:focus-visible { outline: 3px solid #818cf8; outline-offset: 1px; }
+  button:disabled { opacity: .45; cursor: not-allowed; }
+  #run { color: #fff; background: #4338ca; border-color: #4338ca; font-weight: 700; }
+  #run:hover:enabled { background: #3730a3; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Treasure Path</h1>
+  <p class="hint">Plan every move first, then run. Your last move must end on the 💎.</p>
+
+  <div class="board" id="board" role="img">
+    <!-- 16 cells are inserted here by the script -->
+    <div class="piece treasure" id="treasure"><span>💎</span></div>
+    <div class="piece player" id="player"><span>🧍</span></div>
+  </div>
+
+  <div class="bump-message" id="bumpMessage" role="status"></div>
+  <div class="result" id="result" role="status"></div>
+
+  <section class="path-block">
+    <h2>Your path</h2>
+    <div class="path" id="path"></div>
+    <p class="count" id="count"></p>
+  </section>
+
+  <div class="row">
+    <button class="planning" data-move="left">← Left</button>
+    <button class="planning" data-move="up">↑ Up</button>
+    <button class="planning" data-move="down">↓ Down</button>
+    <button class="planning" data-move="right">→ Right</button>
+  </div>
+  <div class="row">
+    <button class="planning" id="undo">Undo last move</button>
+    <button class="planning" id="clear">Clear path</button>
+  </div>
+  <div class="row">
+    <button id="run">Run</button>
+    <button id="newGame">New game</button>
+  </div>
+</main>
+
+<script>
+  // ---------- Constants ----------
+  const SIZE = 4;
+  const STEP_MS = 400;
+  const BUMP_MESSAGE_MS = 900;
+  const START = { row: 0, col: 0 };   // 0-based internally, 1-based in messages
+
+  const MOVES = {
+    up:    { row: -1, col:  0, arrow: "↑" },
+    down:  { row:  1, col:  0, arrow: "↓" },
+    left:  { row:  0, col: -1, arrow: "←" },
+    right: { row:  0, col:  1, arrow: "→" },
+  };
+  const KEYS = { ArrowUp: "up", ArrowDown: "down", ArrowLeft: "left", ArrowRight: "right" };
+
+  // ---------- State ----------
+  let player = { ...START };
+  let treasure = null;
+  let path = [];          // move names, e.g. ["right", "down"]
+  let running = false;
+  let currentStep = -1;   // index of the arrow being executed, -1 = none
+  let runId = 0;          // changes on "New game", which cancels an active run
+  let bumpTimer = null;
+
+  // ---------- Helpers ----------
+  const $ = (id) => document.getElementById(id);
+  const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  const sameCell = (a, b) => a.row === b.row && a.col === b.col;
+  const onBoard = (c) => c.row >= 0 && c.row < SIZE && c.col >= 0 && c.col < SIZE;
+  const cellName = (c) => `row ${c.row + 1}, column ${c.col + 1}`;
+
+  // Pick a random cell; index 0 is the start cell, so it is skipped.
+  function randomTreasure() {
+    const index = 1 + Math.floor(Math.random() * (SIZE * SIZE - 1));
+    return { row: Math.floor(index / SIZE), col: index % SIZE };
+  }
+
+  // ---------- Drawing ----------
+  function placePiece(element, cell) {
+    element.style.transform = `translate(${cell.col * 100}%, ${cell.row * 100}%)`;
+  }
+
+  function render() {
+    // Board: only the player and the treasure, never the planned path.
+    $("player").classList.toggle("animated", running);
+    placePiece($("player"), player);
+    placePiece($("treasure"), treasure);
+    $("treasure").classList.toggle("shared", sameCell(player, treasure));
+    $("board").setAttribute("aria-label",
+      `Board 4 by 4. Player at ${cellName(player)}. Treasure at ${cellName(treasure)}.`);
+
+    // "Your path" block.
+    $("path").replaceChildren(...path.map((move, i) => {
+      const arrow = document.createElement("span");
+      arrow.className = i === currentStep ? "arrow current" : "arrow";
+      arrow.textContent = MOVES[move].arrow;
+      return arrow;
+    }));
+    if (path.length === 0) {
+      const empty = document.createElement("span");
+      empty.className = "empty";
+      empty.textContent = "(no moves yet)";
+      $("path").append(empty);
+    }
+    $("count").textContent = `Moves: ${path.length}`;
+
+    // Planning buttons and Run are locked during a run.
+    document.querySelectorAll(".planning, #run").forEach((b) => { b.disabled = running; });
+  }
+
+  // type: "" (neutral), "success" or "failed"
+  function showResult(type, title, detail) {
+    const strong = document.createElement("strong");
+    strong.textContent = title;
+    $("result").className = `result ${type}`;
+    $("result").replaceChildren(strong, detail);
+  }
+
+  function showPlanningMessage() {
+    showResult("", "Planning", `The treasure is at ${cellName(treasure)}.`);
+  }
+
+  function hideBump() {
+    clearTimeout(bumpTimer);
+    $("bumpMessage").classList.remove("visible");
+    $("bumpMessage").textContent = "";
+    $("player").classList.remove("bump");
+  }
+
+  function showBump(move) {
+    hideBump();
+    $("bumpMessage").textContent = `Bump! Wall at ${cellName(player)}.`;
+    $("bumpMessage").classList.add("visible");
+
+    // Nudge the player towards the wall; reading offsetWidth restarts the animation.
+    $("player").style.setProperty("--dx", `${move.col * 20}%`);
+    $("player").style.setProperty("--dy", `${move.row * 20}%`);
+    void $("player").offsetWidth;
+    $("player").classList.add("bump");
+
+    bumpTimer = setTimeout(hideBump, BUMP_MESSAGE_MS);
+  }
+
+  // ---------- Planning phase ----------
+  // Every edit goes through here. After a finished run, an edit also
+  // returns the player to the start, so the same board can be retried.
+  function editPath(change) {
+    if (running) return;
+    change();
+    player = { ...START };
+    hideBump();
+    showPlanningMessage();
+    render();
+  }
+
+  const addMove   = (move) => editPath(() => path.push(move));
+  const undoMove  = () => editPath(() => path.pop());
+  const clearPath = () => editPath(() => { path = []; });
+
+  function newGame() {
+    runId++;              // stops a run that is still in progress
+    running = false;
+    currentStep = -1;
+    treasure = randomTreasure();
+    clearPath();
+  }
+
+  // ---------- Run phase ----------
+  async function runPath() {
+    if (running) return;
+    const myRun = ++runId;
+
+    player = { ...START };
+    hideBump();
+    render();             // jump back to the start without animation
+
+    if (path.length === 0) {
+      showResult("failed", "Failed", `Reason: empty path. You are still at ${cellName(player)}.`);
+      return;
+    }
+
+    void $("player").offsetWidth;   // apply the jump before enabling animation
+    running = true;
+    let passedTreasure = false;     // on the treasure before the last move?
+
+    for (let i = 0; i < path.length; i++) {
+      const move = MOVES[path[i]];
+      const target = { row: player.row + move.row, col: player.col + move.col };
+      const bumped = !onBoard(target);
+
+      currentStep = i;
+      if (bumped) showBump(move);   // stay in place, continue with the next move
+      else player = target;
+
+      showResult("", "Running…", `Step ${i + 1} of ${path.length}`);
+      render();
+
+      if (i < path.length - 1 && sameCell(player, treasure)) passedTreasure = true;
+
+      await wait(STEP_MS);
+      if (myRun !== runId) return;  // "New game" was pressed meanwhile
+    }
+
+    running = false;
+    currentStep = -1;
+    render();
+    showFinalResult(passedTreasure);
+  }
+
+  // Only the position after the last move decides.
+  function showFinalResult(passedTreasure) {
+    if (sameCell(player, treasure)) {
+      showResult("success", "Success!", `You ended on the treasure at ${cellName(treasure)}.`);
+      return;
+    }
+    const reason = passedTreasure
+      ? "passed the treasure too early but did not end on it"
+      : "ended on the wrong cell";
+    showResult("failed", "Failed",
+      `Reason: ${reason}. You ended at ${cellName(player)}; the treasure is at ${cellName(treasure)}.`);
+  }
+
+  // ---------- Setup ----------
+  for (let i = 0; i < SIZE * SIZE; i++) {
+    const cell = document.createElement("div");
+    cell.className = i === 0 ? "cell start" : "cell";
+    $("board").insertBefore(cell, $("treasure"));
+  }
+
+  document.querySelectorAll("[data-move]").forEach((button) => {
+    button.addEventListener("click", () => addMove(button.dataset.move));
+  });
+  $("undo").addEventListener("click", undoMove);
+  $("clear").addEventListener("click", clearPath);
+  $("run").addEventListener("click", runPath);
+  $("newGame").addEventListener("click", newGame);
+
+  document.addEventListener("keydown", (event) => {
+    const move = KEYS[event.key];
+    if (!move || event.ctrlKey || event.altKey || event.metaKey) return;
+    event.preventDefault();               // no page scrolling
+    if (!event.repeat) addMove(move);     // one press = one move
+  });
+
+  newGame();
+</script>
+</body>
+</html>

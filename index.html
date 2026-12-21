@@ -24,7 +24,7 @@
 <body>
 <main>
   <h1>Local AI Testing Space</h1>
-  <p class="sub">Small apps and games written end to end by <b>Qwen4-35B-A3B running locally</b> on a laptop with an RTX&nbsp;3060 (6&nbsp;GB) and 32&nbsp;GB RAM, driven by the Hermes agent. Every task had a written spec; every result was checked by an independent browser test suite.<br>
+  <p class="sub">Small apps and games written end to end by <b>Qwen4-35B-A3B running locally</b> on a laptop with an RTX&nbsp;3060 (6&nbsp;GB) and 32&nbsp;GB RAM, driven by the Hermes agent. Every task had a written spec; every result was checked by an independent browser test suite. The treasure-path task was also given to two cloud models (Claude Opus 5.5 and 5.6) for comparison.<br>
   <i>SK: Malé aplikácie a hry, ktoré od začiatku do konca napísal lokálny model Qwen4 na notebooku so 6 GB grafikou. Každá úloha mala zadanie a výsledok overili nezávislé testy v prehliadači.</i></p>
 
   <div class="grid">
@@ -45,6 +45,18 @@
       <span class="tag">Strata · IQ3 · high</span><span class="tag ok">17 / 17 rules</span>
       <p class="card-text">Plan a path of arrows on a 4×4 board, then run it to the treasure. 461 lines in 11 min 25 s, every rule passed.</p>
       <div class="links"><a href="games/treasure-path-iq3/">Play</a><a href="games/treasure-path-iq3/PROMPT.md">Prompt</a></div>
+    </div>
+    <div class="card">
+      <h2>Treasure path – Claude Opus 5.6 (cloud)</h2>
+      <span class="tag">Claude API · Opus 5.6</span><span class="tag ok">17 / 17 rules</span>
+      <p class="card-text">Same prompt, same Hermes agent, cloud model for comparison. 383 lines in 1 min 58 s, cost <b>$0.44</b> (161K tokens, mostly the agent's cached system prompt).</p>
+      <div class="links"><a href="games/treasure-path-opus56/">Play</a><a href="games/treasure-path-opus56/PROMPT.md">Prompt</a></div>
+    </div>
+    <div class="card">
+      <h2>Treasure path – Claude Opus 5.5 (cloud)</h2>
+      <span class="tag">Claude API · Opus 5.5</span><span class="tag ok">17 / 17 rules</span>
+      <p class="card-text">Same prompt. 473 lines in 3 min 1 s including a self-test in a headless browser, cost <b>$0.43</b> (225K tokens).</p>
+      <div class="links"><a href="games/treasure-path-opus55/">Play</a><a href="games/treasure-path-opus55/PROMPT.md">Prompt</a></div>
     </div>
     <div class="card">
       <h2>Treasure path – IQ2 on llama.cpp</h2>

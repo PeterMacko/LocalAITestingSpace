@@ -1,0 +1,473 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Treasure Path</title>
+<style>
+  /* ---------- Base layout ---------- */
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    background: #f3f5f9;
+    color: #1f2937;
+    display: flex;
+    justify-content: center;
+  }
+  main {
+    width: 100%;
+    max-width: 460px;
+    padding: 24px 16px 40px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 16px;
+  }
+  h1 { margin: 0; font-size: 1.8rem; }
+  .subtitle { margin: 0; color: #6b7280; text-align: center; font-size: 0.95rem; }
+
+  /* Phase indicator */
+  #phase {
+    font-weight: 600;
+    padding: 4px 12px;
+    border-radius: 999px;
+    background: #e0e7ff;
+    color: #3730a3;
+    font-size: 0.9rem;
+  }
+  #phase.running { background: #fef3c7; color: #92400e; }
+
+  /* ---------- Board ---------- */
+  .board-wrap { position: relative; }
+  #board {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 6px;
+    width: min(340px, 86vw);
+    aspect-ratio: 1 / 1;            /* keeps the board (and cells) square */
+    padding: 6px;
+    background: #cbd5e1;
+    border-radius: 12px;
+  }
+  .cell {
+    background: #ffffff;
+    border-radius: 8px;
+    aspect-ratio: 1 / 1;            /* square cells */
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: clamp(1.6rem, 8vw, 2.4rem);
+    position: relative;
+    user-select: none;
+  }
+  .cell.start { background: #eef2ff; }
+  /* When player and treasure share a cell, show them side by side, smaller */
+  .cell.both { font-size: clamp(1.1rem, 5vw, 1.6rem); gap: 2px; }
+  .cell.bump { animation: shake 0.3s; background: #fee2e2; }
+  @keyframes shake {
+    0%, 100% { transform: translateX(0); }
+    25% { transform: translateX(-4px); }
+    75% { transform: translateX(4px); }
+  }
+
+  /* "Bump!" floating message over the board */
+  #bump {
+    position: absolute;
+    top: 50%; left: 50%;
+    transform: translate(-50%, -50%);
+    background: #dc2626;
+    color: #fff;
+    font-weight: 700;
+    padding: 6px 16px;
+    border-radius: 8px;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 0.15s;
+  }
+  #bump.show { opacity: 1; }
+
+  /* ---------- Panels ---------- */
+  .panel {
+    width: 100%;
+    background: #fff;
+    border-radius: 12px;
+    padding: 14px 16px;
+    box-shadow: 0 1px 3px rgba(0,0,0,0.08);
+  }
+  .panel h2 { margin: 0 0 8px; font-size: 1.05rem; }
+
+  /* "Your path" arrow row */
+  #path {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    min-height: 36px;
+    align-items: center;
+  }
+  .arrow {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 32px; height: 32px;
+    border-radius: 6px;
+    background: #f1f5f9;
+    font-size: 1.2rem;
+  }
+  .arrow.done { opacity: 0.45; }
+  .arrow.current {
+    background: #facc15;
+    outline: 2px solid #ca8a04;
+    transform: scale(1.12);
+  }
+  .empty { color: #9ca3af; font-style: italic; }
+  #count { margin-top: 8px; font-weight: 600; color: #4b5563; }
+
+  /* ---------- Controls ---------- */
+  .controls { display: flex; flex-direction: column; align-items: center; gap: 10px; width: 100%; }
+  .dpad {
+    display: grid;
+    grid-template-columns: repeat(3, 64px);
+    grid-template-rows: repeat(2, 44px);
+    gap: 6px;
+  }
+  .dpad #btnUp    { grid-column: 2; grid-row: 1; }
+  .dpad #btnLeft  { grid-column: 1; grid-row: 2; }
+  .dpad #btnDown  { grid-column: 2; grid-row: 2; }
+  .dpad #btnRight { grid-column: 3; grid-row: 2; }
+  .row { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
+
+  button {
+    font: inherit;
+    border: none;
+    border-radius: 8px;
+    padding: 8px 14px;
+    background: #e2e8f0;
+    color: #1f2937;
+    cursor: pointer;
+    transition: background 0.15s;
+  }
+  button:hover:not(:disabled) { background: #cbd5e1; }
+  button:disabled { opacity: 0.45; cursor: not-allowed; }
+  button.primary { background: #2563eb; color: #fff; font-weight: 600; }
+  button.primary:hover:not(:disabled) { background: #1d4ed8; }
+  button.secondary { background: #10b981; color: #fff; font-weight: 600; }
+  button.secondary:hover:not(:disabled) { background: #059669; }
+
+  /* ---------- Result ---------- */
+  #result { display: none; text-align: center; }
+  #result.show { display: block; }
+  #result.win  { background: #dcfce7; color: #166534; }
+  #result.lose { background: #fee2e2; color: #991b1b; }
+  #result .title { font-size: 1.4rem; font-weight: 700; }
+  #result .reason { margin-top: 4px; }
+
+  .hint { color: #6b7280; font-size: 0.85rem; text-align: center; margin: 0; }
+</style>
+</head>
+<body>
+<main>
+  <h1>💎 Treasure Path</h1>
+  <p class="subtitle">Plan a path for 🧍 that ends exactly on the 💎, then press Run.</p>
+  <div id="phase">Phase: PLANNING</div>
+
+  <!-- The 4x4 board (cells are generated by JS) -->
+  <div class="board-wrap">
+    <div id="board" aria-label="Game board"></div>
+    <div id="bump">Bump!</div>
+  </div>
+
+  <!-- Separate block showing the planned path as arrows -->
+  <section class="panel" aria-live="polite">
+    <h2>Your path</h2>
+    <div id="path"></div>
+    <div id="count">Moves: 0</div>
+  </section>
+
+  <!-- Planning + run controls -->
+  <div class="controls">
+    <div class="dpad">
+      <button id="btnUp"    data-dir="U" title="Up (↑ key)">↑ Up</button>
+      <button id="btnLeft"  data-dir="L" title="Left (← key)">← Left</button>
+      <button id="btnDown"  data-dir="D" title="Down (↓ key)">↓ Down</button>
+      <button id="btnRight" data-dir="R" title="Right (→ key)">→ Right</button>
+    </div>
+    <div class="row">
+      <button id="btnUndo">Undo last move</button>
+      <button id="btnClear">Clear path</button>
+    </div>
+    <div class="row">
+      <button id="btnRun" class="primary">▶ Run</button>
+      <button id="btnNew" class="secondary">New game</button>
+    </div>
+    <p class="hint">Tip: the keyboard arrow keys also add moves.</p>
+  </div>
+
+  <!-- Result of the last run -->
+  <section id="result" class="panel" aria-live="assertive">
+    <div class="title"></div>
+    <div class="reason"></div>
+  </section>
+</main>
+
+<script>
+(() => {
+  "use strict";
+
+  // ---------- Constants ----------
+  const SIZE = 4;                 // board is 4x4
+  const STEP_MS = 400;            // animation time per step
+  const START = { r: 0, c: 0 };   // top-left (row 1, column 1); stored 0-based internally
+  const PLAYER = "🧍";
+  const TREASURE = "💎";
+
+  // Direction definitions: row/column delta and the arrow symbol shown in "Your path"
+  const DIRS = {
+    U: { dr: -1, dc: 0, arrow: "↑" },
+    D: { dr: 1,  dc: 0, arrow: "↓" },
+    L: { dr: 0,  dc: -1, arrow: "←" },
+    R: { dr: 0,  dc: 1, arrow: "→" },
+  };
+  // Keyboard arrow keys map to the same directions
+  const KEY_TO_DIR = { ArrowUp: "U", ArrowDown: "D", ArrowLeft: "L", ArrowRight: "R" };
+
+  // ---------- Game state ----------
+  let treasure = { r: 0, c: 0 };
+  let player = { ...START };      // only changes during RUN
+  let path = [];                  // planned moves, e.g. ["R","R","D"]
+  let running = false;            // true during RUN phase
+  let currentStep = -1;           // index of the arrow being executed (-1 = none)
+
+  // ---------- DOM references ----------
+  const $ = (id) => document.getElementById(id);
+  const boardEl = $("board");
+  const pathEl = $("path");
+  const countEl = $("count");
+  const phaseEl = $("phase");
+  const bumpEl = $("bump");
+  const resultEl = $("result");
+  const planningButtons = [
+    $("btnUp"), $("btnDown"), $("btnLeft"), $("btnRight"),
+    $("btnUndo"), $("btnClear"), $("btnRun"),
+  ];
+
+  // Human-readable 1-based position, e.g. "row 2, column 3"
+  const posText = (p) => `row ${p.r + 1}, column ${p.c + 1}`;
+  const samePos = (a, b) => a.r === b.r && a.c === b.c;
+  const sleep = (ms) => new Promise((res) => setTimeout(res, ms));
+
+  // ---------- Board creation ----------
+  // Build 16 cell elements once; render() fills them in.
+  const cells = [];
+  for (let r = 0; r < SIZE; r++) {
+    cells.push([]);
+    for (let c = 0; c < SIZE; c++) {
+      const cell = document.createElement("div");
+      cell.className = "cell";
+      cell.title = `Row ${r + 1}, column ${c + 1}`;
+      boardEl.appendChild(cell);
+      cells[r].push(cell);
+    }
+  }
+
+  // Place the treasure on a random cell that is NOT the start cell
+  function placeTreasure() {
+    do {
+      treasure = {
+        r: Math.floor(Math.random() * SIZE),
+        c: Math.floor(Math.random() * SIZE),
+      };
+    } while (samePos(treasure, START));
+  }
+
+  // ---------- Rendering ----------
+  // Board shows ONLY the player and the treasure (the planned path is never drawn here).
+  function renderBoard() {
+    for (let r = 0; r < SIZE; r++) {
+      for (let c = 0; c < SIZE; c++) {
+        const cell = cells[r][c];
+        const here = { r, c };
+        const hasPlayer = samePos(here, player);
+        const hasTreasure = samePos(here, treasure);
+        cell.classList.toggle("start", samePos(here, START));
+        cell.classList.toggle("both", hasPlayer && hasTreasure);
+        cell.textContent = (hasPlayer ? PLAYER : "") + (hasTreasure ? TREASURE : "");
+      }
+    }
+  }
+
+  // "Your path" block: row of arrows, with the currently executed arrow highlighted
+  function renderPath() {
+    pathEl.innerHTML = "";
+    if (path.length === 0) {
+      const span = document.createElement("span");
+      span.className = "empty";
+      span.textContent = "(no moves yet)";
+      pathEl.appendChild(span);
+    } else {
+      path.forEach((dir, i) => {
+        const span = document.createElement("span");
+        span.className = "arrow";
+        if (running && i < currentStep) span.classList.add("done");
+        if (i === currentStep) span.classList.add("current");
+        span.textContent = DIRS[dir].arrow;
+        span.title = `Move ${i + 1}`;
+        pathEl.appendChild(span);
+      });
+    }
+    countEl.textContent = `Moves: ${path.length}`;
+  }
+
+  // Enable/disable buttons depending on the phase
+  function renderControls() {
+    planningButtons.forEach((b) => (b.disabled = running));
+    $("btnUndo").disabled = running || path.length === 0;
+    $("btnClear").disabled = running || path.length === 0;
+    $("btnNew").disabled = running;
+    phaseEl.textContent = running ? "Phase: RUN" : "Phase: PLANNING";
+    phaseEl.classList.toggle("running", running);
+  }
+
+  function render() {
+    renderBoard();
+    renderPath();
+    renderControls();
+  }
+
+  // ---------- Result display ----------
+  function showResult(win, reason) {
+    resultEl.className = "panel show " + (win ? "win" : "lose");
+    resultEl.querySelector(".title").textContent = win ? "Success!" : "Failed";
+    resultEl.querySelector(".reason").textContent = reason;
+  }
+  function hideResult() {
+    resultEl.className = "panel";
+  }
+
+  // Any edit after a finished run returns the player to the start (back to PLANNING view)
+  function backToPlanning() {
+    player = { ...START };
+    currentStep = -1;
+    hideResult();
+  }
+
+  // ---------- Planning actions ----------
+  function addMove(dir) {
+    if (running) return;
+    backToPlanning();
+    path.push(dir);       // append one arrow; player does NOT move during planning
+    render();
+  }
+  function undoMove() {
+    if (running || path.length === 0) return;
+    backToPlanning();
+    path.pop();
+    render();
+  }
+  function clearPath() {
+    if (running) return;
+    backToPlanning();
+    path = [];
+    render();
+  }
+  function newGame() {
+    if (running) return;
+    placeTreasure();
+    path = [];
+    backToPlanning();
+    render();
+  }
+
+  // Short "Bump!" feedback when a move would leave the board
+  function showBump(cellPos) {
+    const cell = cells[cellPos.r][cellPos.c];
+    cell.classList.remove("bump");
+    void cell.offsetWidth;            // restart CSS animation
+    cell.classList.add("bump");
+    bumpEl.classList.add("show");
+    setTimeout(() => {
+      bumpEl.classList.remove("show");
+      cell.classList.remove("bump");
+    }, STEP_MS - 50);
+  }
+
+  // ---------- Run phase ----------
+  async function run() {
+    if (running) return;
+    backToPlanning();
+
+    // Empty path: nothing to execute, immediate loss
+    if (path.length === 0) {
+      render();
+      showResult(false, `Reason: empty path. Add some moves first. The treasure is at ${posText(treasure)}.`);
+      return;
+    }
+
+    running = true;
+    render();
+    await sleep(STEP_MS / 2);          // tiny pause before the first step
+
+    let firstTouch = -1;               // step number (1-based) where treasure was first stepped on
+    let bumps = 0;
+
+    for (let i = 0; i < path.length; i++) {
+      currentStep = i;                 // highlight this arrow
+      const d = DIRS[path[i]];
+      const next = { r: player.r + d.dr, c: player.c + d.dc };
+      const inside = next.r >= 0 && next.r < SIZE && next.c >= 0 && next.c < SIZE;
+
+      if (inside) {
+        player = next;
+      } else {
+        bumps++;
+        showBump(player);              // stay in place, continue with next move
+      }
+      if (samePos(player, treasure) && firstTouch === -1) firstTouch = i + 1;
+
+      render();
+      await sleep(STEP_MS);
+    }
+
+    // Run finished
+    running = false;
+    currentStep = -1;
+    render();
+
+    // Only the FINAL position counts
+    const bumpNote = bumps ? ` (${bumps} bump${bumps > 1 ? "s" : ""})` : "";
+    if (samePos(player, treasure)) {
+      showResult(true, `You ended on the treasure at ${posText(treasure)} after ${path.length} move${path.length > 1 ? "s" : ""}${bumpNote}.`);
+    } else if (firstTouch !== -1) {
+      showResult(false,
+        `Reason: passed the treasure too early but did not end on it. ` +
+        `You reached it at ${posText(treasure)} on move ${firstTouch}, but ended at ${posText(player)}${bumpNote}.`);
+    } else {
+      showResult(false,
+        `Reason: ended on the wrong cell. You ended at ${posText(player)}, ` +
+        `but the treasure is at ${posText(treasure)}${bumpNote}.`);
+    }
+  }
+
+  // ---------- Event wiring ----------
+  ["btnUp", "btnDown", "btnLeft", "btnRight"].forEach((id) => {
+    $(id).addEventListener("click", (e) => addMove(e.currentTarget.dataset.dir));
+  });
+  $("btnUndo").addEventListener("click", undoMove);
+  $("btnClear").addEventListener("click", clearPath);
+  $("btnRun").addEventListener("click", run);
+  $("btnNew").addEventListener("click", newGame);
+
+  // Keyboard arrow keys add moves (ignored while running)
+  document.addEventListener("keydown", (e) => {
+    const dir = KEY_TO_DIR[e.key];
+    if (!dir) return;
+    e.preventDefault();               // don't scroll the page
+    addMove(dir);
+  });
+
+  // ---------- Start ----------
+  newGame();
+})();
+</script>
+</body>
+</html>
