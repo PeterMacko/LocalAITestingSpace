@@ -1,0 +1,314 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>3D Voxel Pagoda Viewer</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+    padding: 20px;
+    background: #14161c;
+    color: #e8eaf0;
+    font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+    user-select: none;
+  }
+  h1 { margin: 0; font-size: 18px; font-weight: 600; letter-spacing: 0.4px; }
+  .bar { display: flex; align-items: center; gap: 12px; }
+  button {
+    font: inherit;
+    font-size: 14px;
+    padding: 6px 14px;
+    background: #2b3140;
+    color: #e8eaf0;
+    border: 1px solid #4a5468;
+    border-radius: 6px;
+    cursor: pointer;
+  }
+  button:hover { background: #343c4e; }
+  button:active { background: #3d4761; }
+  .hint { font-size: 12px; color: #9aa3b5; }
+  canvas#scene {
+    width: 800px;   /* CSS pixels — requirement is at least 600 x 450 */
+    height: 560px;
+    border-radius: 10px;
+    box-shadow: 0 8px 30px rgba(0, 0, 0, 0.45);
+    cursor: grab;
+    touch-action: none;
+  }
+  canvas#scene.dragging { cursor: grabbing; }
+</style>
+</head>
+<body>
+  <h1>3D Voxel Pagoda</h1>
+  <div class="bar">
+    <button id="resetView" type="button">Reset view</button>
+    <span class="hint">Drag to orbit &middot; mouse wheel to zoom</span>
+  </div>
+  <canvas id="scene"></canvas>
+
+<script>
+"use strict";
+(() => {
+  /* =====================================================================
+   * SCENE — the voxel list, built exactly as specified.
+   * A voxel (x, y, z) fills the unit cube (x, y, z) .. (x+1, y+1, z+1);
+   * y is up. Entries are [x, y, z, "#rrggbb"].
+   * =================================================================== */
+  const voxels = [];
+  const add = (x, y, z, color) => voxels.push([x, y, z, color]);
+
+  // (1) Ground platform: gray 9x9 slab at y = 0 (x, z from 0 to 8).
+  for (let x = 0; x <= 8; x++)
+    for (let z = 0; z <= 8; z++)
+      add(x, 0, z, "#888888");
+
+  // (2) Tier 1 walls: red, y = 1..2, border cells of the 5x5 square
+  //     x, z in 2..6 (hollow ring — the inside stays empty).
+  for (let y = 1; y <= 2; y++)
+    for (let x = 2; x <= 6; x++)
+      for (let z = 2; z <= 6; z++)
+        if (x === 2 || x === 6 || z === 2 || z === 6) add(x, y, z, "#c0392b");
+
+  // (3) Roof 1: dark green, solid 7x7 layer at y = 3 (x, z in 1..7).
+  for (let x = 1; x <= 7; x++)
+    for (let z = 1; z <= 7; z++)
+      add(x, 3, z, "#1e8449");
+
+  // (4) Tier 2 walls: red, y = 4..5, border cells of the 3x3 square
+  //     x, z in 3..5 (hollow 3x3 ring).
+  for (let y = 4; y <= 5; y++)
+    for (let x = 3; x <= 5; x++)
+      for (let z = 3; z <= 5; z++)
+        if (x === 3 || x === 5 || z === 3 || z === 5) add(x, y, z, "#c0392b");
+
+  // (5) Roof 2: dark green, solid 5x5 layer at y = 6 (x, z in 2..6).
+  for (let x = 2; x <= 6; x++)
+    for (let z = 2; z <= 6; z++)
+      add(x, 6, z, "#1e8449");
+
+  // (6) Spire: gold at x = 4, z = 4 for y = 7, 8, 9.
+  for (let y = 7; y <= 9; y++) add(4, y, 4, "#f1c40f");
+  // Total: 81 + 32 + 49 + 16 + 25 + 3 = 206 voxels.
+
+  /* =====================================================================
+   * CAMERA / PROJECTION
+   * The camera orbits the centre of the pagoda's bounding box
+   * (4.5, 5, 4.5) at a fixed distance; zoom scales the projection, so
+   * zoom 2 renders everything exactly twice as large on screen.
+   * =================================================================== */
+  const CENTER = { x: 4.5, y: 5.0, z: 4.5 }; // orbit centre (bbox centre)
+  const CAM_DIST = 30;          // fixed orbit radius in world units
+  const FOCAL_K = 1.6;          // focal length = K * min(canvas w, h) * zoom
+  const PITCH_MIN = 5, PITCH_MAX = 85;
+  const ZOOM_MIN = 0.3, ZOOM_MAX = 4;
+
+  const view = { yaw: 45, pitch: 30, zoom: 1 }; // default view (req 10)
+  const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+
+  // Orthonormal camera basis for the current view (yaw/pitch in degrees).
+  // zc points from the orbit centre towards the camera, xc is screen-right,
+  // yc is screen-up.
+  function cameraBasis() {
+    const yr = view.yaw * Math.PI / 180;
+    const pr = view.pitch * Math.PI / 180;
+    const cy = Math.cos(yr), sy = Math.sin(yr);
+    const cp = Math.cos(pr), sp = Math.sin(pr);
+    return {
+      zc: { x: cp * sy,  y: sp,  z: cp * cy },
+      xc: { x: cy,       y: 0,   z: -sy },
+      yc: { x: -sp * sy, y: cp,  z: -sp * cy },
+      cam: {
+        x: CENTER.x + CAM_DIST * cp * sy,
+        y: CENTER.y + CAM_DIST * sp,
+        z: CENTER.z + CAM_DIST * cp * cy
+      }
+    };
+  }
+
+  // Project a world point to CSS pixels [sx, sy]; sy grows downwards,
+  // measured from the canvas's top-left corner.
+  function projectPoint(p, basis, cw, ch, zoom) {
+    const f = FOCAL_K * Math.min(cw, ch) * zoom;
+    const dx = p.x - basis.cam.x;
+    const dy = p.y - basis.cam.y;
+    const dz = p.z - basis.cam.z;
+    // Depth in front of the camera (positive for everything in this scene).
+    const w = -(dx * basis.zc.x + dy * basis.zc.y + dz * basis.zc.z);
+    const sx = cw / 2 + f * (dx * basis.xc.x + dy * basis.xc.y + dz * basis.xc.z) / w;
+    const sy = ch / 2 - f * (dx * basis.yc.x + dy * basis.yc.y + dz * basis.yc.z) / w;
+    return [sx, sy];
+  }
+
+  /* =====================================================================
+   * RENDERING — 2D canvas with the painter's algorithm.
+   * Voxels are drawn back-to-front and only faces whose outward normal
+   * points towards the camera are drawn (back-face culling). For
+   * axis-aligned unit cubes viewed from outside this gives correct
+   * occlusion from every view angle.
+   * =================================================================== */
+  const canvas = document.getElementById("scene");
+  const ctx = canvas.getContext("2d");
+  const CSS_W = 800, CSS_H = 560; // CSS pixel size (req 9: >= 600 x 450)
+  const dpr = Math.max(1, window.devicePixelRatio || 1);
+  canvas.width = Math.round(CSS_W * dpr);   // backing store
+  canvas.height = Math.round(CSS_H * dpr);
+  canvas.style.width = CSS_W + "px";
+  canvas.style.height = CSS_H + "px";
+
+  // Flat shading (req 7): the top face keeps the voxel's own colour, the
+  // two side directions get two different darker shades.
+  const SHADE_X = 0.72, SHADE_Z = 0.52;
+  const shadeCache = new Map();
+  function shaded(hex, factor) {
+    const key = hex + factor;
+    let c = shadeCache.get(key);
+    if (c) return c;
+    const n = parseInt(hex.slice(1), 16);
+    const r = Math.round(((n >> 16) & 255) * factor);
+    const g = Math.round(((n >> 8) & 255) * factor);
+    const b = Math.round((n & 255) * factor);
+    c = "rgb(" + r + "," + g + "," + b + ")";
+    shadeCache.set(key, c);
+    return c;
+  }
+
+  // Fill one quad (4 projected corners, each [x, y, z]) with a flat colour.
+  // The 1px stroke in the same colour hides anti-aliasing seams between
+  // neighbouring faces.
+  function quad(pts, fill, proj) {
+    ctx.beginPath();
+    for (let i = 0; i < 4; i++) {
+      const q = pts[i];
+      const [sx, sy] = proj({ x: q[0], y: q[1], z: q[2] });
+      if (i === 0) ctx.moveTo(sx, sy); else ctx.lineTo(sx, sy);
+    }
+    ctx.closePath();
+    ctx.fillStyle = fill;
+    ctx.strokeStyle = fill;
+    ctx.lineWidth = 1;
+    ctx.fill();
+    ctx.stroke();
+  }
+
+  function render() {
+    const basis = cameraBasis();
+    const proj = (p) => projectPoint(p, basis, CSS_W, CSS_H, view.zoom);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+    // Background.
+    const bg = ctx.createLinearGradient(0, 0, 0, CSS_H);
+    bg.addColorStop(0, "#2b3242");
+    bg.addColorStop(1, "#151820");
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, CSS_W, CSS_H);
+
+    // Sort voxels far -> near (painter's algorithm, req 8).
+    const order = voxels
+      .map((v, i) => ({ i, d: centerDepth(v, basis) }))
+      .sort((a, b) => b.d - a.d);
+
+    for (const { i } of order) {
+      const v = voxels[i];
+      drawVoxel(v[0], v[1], v[2], v[3], proj, basis.cam);
+    }
+  }
+
+  // Distance of a voxel's centre along the camera's viewing axis.
+  function centerDepth(v, basis) {
+    const dx = v[0] + 0.5 - basis.cam.x;
+    const dy = v[1] + 0.5 - basis.cam.y;
+    const dz = v[2] + 0.5 - basis.cam.z;
+    return -(dx * basis.zc.x + dy * basis.zc.y + dz * basis.zc.z);
+  }
+
+  // Draw a voxel: only the faces whose outer side contains the camera.
+  function drawVoxel(x, y, z, hex, proj, cam) {
+    const X1 = x + 1, Y1 = y + 1, Z1 = z + 1;
+    const top   = hex;                       // own colour (req 7)
+    const sideX = shaded(hex, SHADE_X);      // side shade #1
+    const sideZ = shaded(hex, SHADE_Z);      // side shade #2
+    // Top / bottom faces.
+    if (cam.y > Y1) quad([[x, Y1, z], [X1, Y1, z], [X1, Y1, Z1], [x, Y1, Z1]], top, proj);
+    if (cam.y < y)  quad([[x, y, z], [X1, y, z], [X1, y, Z1], [x, y, Z1]], shaded(hex, 0.4), proj);
+    // X-facing sides.
+    if (cam.x > X1) quad([[X1, y, z], [X1, Y1, z], [X1, Y1, Z1], [X1, y, Z1]], sideX, proj);
+    if (cam.x < x)  quad([[x, y, z], [x, Y1, z], [x, Y1, Z1], [x, y, Z1]], sideX, proj);
+    // Z-facing sides.
+    if (cam.z > Z1) quad([[x, y, Z1], [X1, y, Z1], [X1, Y1, Z1], [x, Y1, Z1]], sideZ, proj);
+    if (cam.z < z)  quad([[x, y, z], [X1, y, z], [X1, Y1, z], [x, Y1, z]], sideZ, proj);
+  }
+
+  /* =====================================================================
+   * CONTROLS (req 11-13)
+   * Drag: horizontal -> yaw, vertical -> pitch (clamped 5..85 degrees).
+   * Wheel: zoom, clamped 0.3..4. "Reset view" button restores defaults.
+   * =================================================================== */
+  const DRAG_SPEED = 0.35;    // degrees per CSS pixel of mouse movement
+  const ZOOM_STEP = 1.15;     // wheel factor per notch
+
+  let dragging = false, lastX = 0, lastY = 0;
+
+  canvas.addEventListener("mousedown", (e) => {
+    dragging = true;
+    lastX = e.clientX;
+    lastY = e.clientY;
+    canvas.classList.add("dragging");
+    e.preventDefault();
+  });
+  window.addEventListener("mousemove", (e) => {
+    if (!dragging) return;
+    const dx = e.clientX - lastX;
+    const dy = e.clientY - lastY;
+    lastX = e.clientX;
+    lastY = e.clientY;
+    // The scene follows the cursor: dragging down looks more from above.
+    view.yaw += dx * DRAG_SPEED;
+    view.pitch = clamp(view.pitch + dy * DRAG_SPEED, PITCH_MIN, PITCH_MAX);
+    render();
+  });
+  window.addEventListener("mouseup", () => {
+    dragging = false;
+    canvas.classList.remove("dragging");
+  });
+
+  canvas.addEventListener("wheel", (e) => {
+    e.preventDefault();
+    view.zoom = clamp(view.zoom * (e.deltaY < 0 ? ZOOM_STEP : 1 / ZOOM_STEP), ZOOM_MIN, ZOOM_MAX);
+    render();
+  }, { passive: false });
+
+  document.getElementById("resetView").addEventListener("click", () => setView(45, 30, 1));
+
+  /* =====================================================================
+   * TEST API (req 14)
+   * =================================================================== */
+  // Set the camera (same clamping as the controls) and redraw immediately.
+  function setView(yawDeg, pitchDeg, zoom) {
+    const yaw = +yawDeg, pitch = +pitchDeg, z = +zoom;
+    if (Number.isFinite(yaw)) view.yaw = yaw;
+    if (Number.isFinite(pitch)) view.pitch = clamp(pitch, PITCH_MIN, PITCH_MAX);
+    if (Number.isFinite(z)) view.zoom = clamp(z, ZOOM_MIN, ZOOM_MAX);
+    render();
+  }
+
+  window.pagoda = {
+    voxels: () => voxels.map((v) => v.slice()),
+    setView: (yaw, pitch, zoom) => setView(yaw, pitch, zoom),
+    getView: () => ({ yaw: view.yaw, pitch: view.pitch, zoom: view.zoom }),
+    project: (x, y, z) => projectPoint({ x, y, z }, cameraBasis(), CSS_W, CSS_H, view.zoom),
+    canvas: canvas
+  };
+
+  render(); // initial draw with the default view
+})();
+</script>
+</body>
+</html>

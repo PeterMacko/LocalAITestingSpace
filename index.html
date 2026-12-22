@@ -28,6 +28,12 @@
   <i>SK: Malé aplikácie a hry, ktoré od začiatku do konca napísal lokálny model Qwen4 na notebooku so 6 GB grafikou. Každá úloha mala zadanie a výsledok overili nezávislé testy v prehliadači.</i></p>
 
   <div class="grid">
+    <div class="card" style="grid-column: 1 / -1; border-color: #5eead4;">
+      <h2>Model shootout: Qwen4 vs Inkling 2 Mini vs Ornith 1.5 vs Cascade-3</h2>
+      <span class="tag">4 local models · same tasks · 6 GB GPU</span><span class="tag ok">Qwen4 wins</span>
+      <p class="card-text">Treasure game, bug fix, a formula spreadsheet, a 3D voxel viewer and camera footage, scored by independent browser tests. Qwen4 on Strata finished everything on its own and was 3–8× faster; Inkling was accurate but slow, Ornith and Cascade-3 reasoned well but struggled as agents on this hardware.</p>
+      <div class="links"><a href="games/shootout/">Results and code</a><a href="tests/">Test suites</a></div>
+    </div>
     <div class="card">
       <h2>Tetris</h2>
       <span class="tag">Strata · IQ3 · high</span><span class="tag ok">35 / 36 tests</span>

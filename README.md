@@ -15,6 +15,9 @@ Each folder has the exact `PROMPT.md` the model got. The model wrote the code wi
 | [Treasure path](games/treasure-path-opus55/) | **Cloud:** Claude Opus 5.5 via Hermes | 17 / 17 rules | 3 min 1 s, $0.43 |
 | [Treasure path](games/treasure-path-iq2/) | llama.cpp, UD-IQ2_XXS, 16 GB RAM | 3 bugs, 1 rule missed | ~7 min |
 
+## Model shootout (22 Dec 2026)
+Qwen4-35B-A3B vs Inkling 2 Mini vs Ornith 1.5 35B-A3B vs Nemotron Cascade-3 30B-A3B on the same laptop, same agent, same tasks (treasure game, expense bug fix, formula spreadsheet, 3D voxel viewer, camera footage), all scored by the browser suites in [`tests/`](tests/). Qwen4 on Strata won clearly. Full tables, code and an independent review by Claude Opus 5.6: [`games/shootout/`](games/shootout/).
+
 ## Local vs cloud: the treasure-path task
 The same `PROMPT.md` (17 rules) through the same Hermes agent, checked by the same independent browser suite ([`tests/treasure_path_suite.py`](tests/treasure_path_suite.py): 17 checks incl. a 400 ms step-timing measurement inside the page; validated to pass the IQ3 reference and to fail an earlier buggy build).
 

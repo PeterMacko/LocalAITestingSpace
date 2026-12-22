@@ -171,7 +171,7 @@ def run_suite(url):
 
     def t5():
         _plan(['right', 'right', 'down'])
-        p = _player(); bt = _j("__tp.txt(__tp.board())", "")
+        p = _player(); bt = _j("(__tp.cells()||[]).map(k => k.t).join('')", "")
         rest = ''.join(ch for ch in bt.replace('🧍', '').replace('💎', '') if not ch.isspace() and ch not in '\ufe0f\u200d')
         return p == [0, 0] and rest == '', f"player={p} board_text_besides_emoji='{rest[:40]}'"
     check('05 no movement and no path drawn during planning', t5)

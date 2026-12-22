@@ -1,0 +1,437 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Voxel Pagoda Viewer</title>
+<style>
+  :root {
+    --bg: #14161a;
+    --panel: #1e2126;
+    --text: #e8e6e1;
+    --accent: #f1c40f;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    min-height: 100vh;
+    background: var(--bg);
+    color: var(--text);
+    font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 18px 12px 28px;
+    text-align: center;
+  }
+  h1 {
+    font-size: 20px;
+    letter-spacing: 1px;
+    font-weight: 600;
+    margin: 0 0 4px;
+    color: var(--accent);
+  }
+  p.sub {
+    margin: 0 0 12px;
+    font-size: 13px;
+    color: #a8a69f;
+  }
+  .stage {
+    position: relative;
+    background: var(--panel);
+    border-radius: 10px;
+    padding: 14px;
+    box-shadow: 0 6px 24px rgba(0,0,0,0.45);
+  }
+  canvas {
+    display: block;
+    width: 720px;
+    height: 540px;
+    background: #191d12;
+    border-radius: 6px;
+    cursor: grab;
+    touch-action: none;
+    user-select: none;
+  }
+  canvas:active { cursor: grabbing; }
+  .toolbar {
+    margin-top: 10px;
+    display: flex;
+    gap: 10px;
+    justify-content: center;
+    align-items: center;
+  }
+  button {
+    font-size: 14px;
+    padding: 8px 18px;
+    border-radius: 6px;
+    border: 1px solid #3a3e45;
+    background: #26292f;
+    color: var(--text);
+    cursor: pointer;
+    transition: background 0.15s;
+  }
+  button:hover { background: #32363d; }
+  .hint { font-size: 12px; color: #7d7b74; margin-top: 8px; }
+</style>
+</head>
+<body>
+  <h1>Voxel Pagoda</h1>
+  <p class="sub">Drag to rotate &middot; wheel to zoom &middot; 206 voxels</p>
+  <div class="stage">
+    <canvas id="view" width="720" height="540"></canvas>
+    <div class="toolbar">
+      <button id="resetBtn" type="button">Reset view</button>
+    </div>
+  </div>
+  <p class="hint">Left-drag rotates the view &middot; scroll zooms</p>
+
+<script>
+"use strict";
+
+/* ------------------------------------------------------------------
+ *  Scene definition
+ *  Voxel (x, y, z) fills the cube from (x, y, z) to (x+1, y+1, z+1).
+ *  y is up.
+ * ------------------------------------------------------------------ */
+const COLORS = {
+  ground: "#888888",
+  wall:   "#c0392b",
+  roof:   "#1e8449",
+  spire:  "#f1c40f"
+};
+
+function buildVoxels() {
+  const voxels = [];
+  const add = (x, y, z, color) => voxels.push([x, y, z, color]);
+
+  // 1. Ground platform: gray 9x9 slab at y = 0 (x, z in 0..8)
+  for (let x = 0; x <= 8; x++)
+    for (let z = 0; z <= 8; z++)
+      add(x, 0, z, COLORS.ground);
+
+  // 2. Tier 1 walls: red ring at y = 1, 2 over x, z in 2..6 (border cells)
+  for (let x = 2; x <= 6; x++)
+    for (let z = 2; z <= 6; z++)
+      if (x === 2 || x === 6 || z === 2 || z === 6)
+        for (let y = 1; y <= 2; y++)
+          add(x, y, z, COLORS.wall);
+
+  // 3. Roof 1: solid dark green 7x7 layer at y = 3, x, z in 1..7
+  for (let x = 1; x <= 7; x++)
+    for (let z = 1; z <= 7; z++)
+      add(x, 3, z, COLORS.roof);
+
+  // 4. Tier 2 walls: red ring at y = 4, 5 over x, z in 3..5 (border cells)
+  for (let x = 3; x <= 5; x++)
+    for (let z = 3; z <= 5; z++)
+      if (x === 3 || x === 5 || z === 3 || z === 5)
+        for (let y = 4; y <= 5; y++)
+          add(x, y, z, COLORS.wall);
+
+  // 5. Roof 2: solid dark green 5x5 layer at y = 6, x, z in 2..6
+  for (let x = 2; x <= 6; x++)
+    for (let z = 2; z <= 6; z++)
+      add(x, 6, z, COLORS.roof);
+
+  // 6. Spire: gold column at x = 4, z = 4, y = 7, 8, 9
+  for (let y = 7; y <= 9; y++)
+    add(4, y, 4, COLORS.spire);
+
+  return voxels;
+}
+
+// A set of "x,y,z" keys for exposed-face checks
+const VOXELS = buildVoxels();
+const VOXEL_SET = new Set(VOXELS.map(v => v[0] + "," + v[1] + "," + v[2]));
+
+/* ------------------------------------------------------------------
+ *  Camera / projection
+ * ------------------------------------------------------------------ */
+const DEFAULT_VIEW = { yaw: 45, pitch: 30, zoom: 1 };
+const CLAMP_PITCH = [5, 85];
+const CLAMP_ZOOM = [0.3, 4];
+
+// Orbit target: the centre of the pagoda's bounding box.
+// x,z span 0..9, y spans 0..10 -> centre (4.5, 5, 4.5).
+const CENTER = [4.5, 5, 4.5];
+
+const canvas = document.getElementById("view");
+const ctx = canvas.getContext("2d");
+const CSS_W = canvas.width;
+const CSS_H = canvas.height;
+
+const view = { yaw: DEFAULT_VIEW.yaw, pitch: DEFAULT_VIEW.pitch, zoom: DEFAULT_VIEW.zoom };
+
+function clampView() {
+  view.pitch = Math.min(CLAMP_PITCH[1], Math.max(CLAMP_PITCH[0], view.pitch));
+  view.zoom = Math.min(CLAMP_ZOOM[1], Math.max(CLAMP_ZOOM[0], view.zoom));
+  // yaw is only wrapped, not clamped
+  view.yaw = ((view.yaw % 360) + 360) % 360;
+}
+
+// Camera offset direction: unit vector from centre toward the camera.
+// pitch = elevation above the horizon, yaw = rotation around the Y axis.
+function cameraOffset(yawDeg, pitchDeg) {
+  const yaw = yawDeg * Math.PI / 180;
+  const pitch = pitchDeg * Math.PI / 180;
+  return {
+    x: Math.sin(yaw) * Math.cos(pitch),
+    y: Math.sin(pitch),
+    z: Math.cos(yaw) * Math.cos(pitch)
+  };
+}
+
+// right/up screen basis vectors for the given view (orthographic camera)
+function screenBasis(yawDeg, pitchDeg) {
+  const off = cameraOffset(yawDeg, pitchDeg);
+  // camera looks at the centre; forward = -off
+  const f = { x: -off.x, y: -off.y, z: -off.z };
+  // right = normalize(cross(forward, worldUp))
+  let r = { x: -f.z, y: 0, z: f.x };
+  const rl = Math.hypot(r.x, r.z);
+  r.x /= rl; r.z /= rl;
+  // up = cross(right, forward)
+  const u = {
+    x: r.y * f.z - r.z * f.y,
+    y: r.z * f.x - r.x * f.z,
+    z: r.x * f.y - r.y * f.x
+  };
+  // u should be unit length (approx)
+  const ul = Math.hypot(u.x, u.y, u.z);
+  u.x /= ul; u.y /= ul; u.z /= ul;
+  return { right: r, up: u, forward: f, offset: off };
+}
+
+// Fit scale: size (in px per world unit) at zoom 1 so the whole pagoda
+// fits comfortably inside the canvas at the default view.
+function computeFitScale() {
+  const { right, up } = screenBasis(DEFAULT_VIEW.yaw, DEFAULT_VIEW.pitch);
+  let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+  for (const [x, y, z] of CORNERS) {
+    const px = (x - CENTER[0]) * right.x + (y - CENTER[1]) * right.y + (z - CENTER[2]) * right.z;
+    const py = (x - CENTER[0]) * up.x + (y - CENTER[1]) * up.y + (z - CENTER[2]) * up.z;
+    if (px < minX) minX = px; if (px > maxX) maxX = px;
+    if (py < minY) minY = py; if (py > maxY) maxY = py;
+  }
+  const spanX = maxX - minX, spanY = maxY - minY;
+  return 0.92 * Math.min(CSS_W / spanX, CSS_H / spanY);
+}
+
+// Per-view 2D centre of the pagoda, in basis space. Computed every time
+// the view changes so the whole pagoda is centred (and always visible).
+let VIEW_CENTER = { x: 0, y: 0 };
+function computeViewCenter(yawDeg, pitchDeg) {
+  const { right, up } = screenBasis(yawDeg, pitchDeg);
+  let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+  for (const [x, y, z] of CORNERS) {
+    const px = (x - CENTER[0]) * right.x + (y - CENTER[1]) * right.y + (z - CENTER[2]) * right.z;
+    const py = (x - CENTER[0]) * up.x + (y - CENTER[1]) * up.y + (z - CENTER[2]) * up.z;
+    if (px < minX) minX = px; if (px > maxX) maxX = px;
+    if (py < minY) minY = py; if (py > maxY) maxY = py;
+  }
+  VIEW_CENTER.x = (minX + maxX) / 2;
+  VIEW_CENTER.y = (minY + maxY) / 2;
+}
+
+const CORNERS = [];
+for (const [x, y, z] of VOXELS) {
+  for (const dx of [0, 1])
+    for (const dy of [0, 1])
+      for (const dz of [0, 1])
+        CORNERS.push([x + dx, y + dy, z + dz]);
+}
+
+function voxelCorners() {
+  return CORNERS;
+}
+
+let FIT_SCALE = 1;
+
+function projectPoint(x, y, z, yawDeg, pitchDeg, zoom) {
+  const { right, up } = screenBasis(yawDeg, pitchDeg);
+  const s = FIT_SCALE * zoom;
+  const px = (x - CENTER[0]) * right.x + (y - CENTER[1]) * right.y + (z - CENTER[2]) * right.z;
+  const py = (x - CENTER[0]) * up.x + (y - CENTER[1]) * up.y + (z - CENTER[2]) * up.z;
+  // subtract the per-view bounding-box centre, so the pagoda is centred
+  return [CSS_W / 2 + (px - VIEW_CENTER.x) * s, CSS_H / 2 - (py - VIEW_CENTER.y) * s];
+}
+
+function project(x, y, z) {
+  return projectPoint(x, y, z, view.yaw, view.pitch, view.zoom);
+}
+
+/* ------------------------------------------------------------------
+ *  Shading
+ * ------------------------------------------------------------------ */
+function hexToRgb(hex) {
+  const n = parseInt(hex.slice(1), 16);
+  return { r: (n >> 16) & 255, g: (n >> 8) & 255, b: n & 255 };
+}
+
+function rgbToHex({ r, g, b }) {
+  const h = v => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, "0");
+  return "#" + h(r) + h(g) + h(b);
+}
+
+function shade(hex, factor) {
+  const { r, g, b } = hexToRgb(hex);
+  return rgbToHex({ r: r * factor, g: g * factor, b: b * factor });
+}
+
+/* ------------------------------------------------------------------
+ *  Drawing
+ * ------------------------------------------------------------------ */
+function draw() {
+  clampView();
+  computeViewCenter(view.yaw, view.pitch);
+  ctx.clearRect(0, 0, CSS_W, CSS_H);
+  ctx.fillStyle = "#191d12";
+  ctx.fillRect(0, 0, CSS_W, CSS_H);
+
+  const { offset } = screenBasis(view.yaw, view.pitch);
+  const faces = [];
+
+  for (const [x, y, z, color] of VOXELS) {
+    // top face (normal +y) — own colour
+    if (!VOXEL_SET.has(x + "," + (y + 1) + "," + z)) {
+      faces.push(makeFace(color, "top", [x, y + 1, z], [x + 1, y + 1, z], [x + 1, y + 1, z + 1], [x, y + 1, z + 1],
+                          [x + 0.5, y + 1, z + 0.5], 1.0, offset));
+    }
+    // side faces — darker; two different shades for the two side directions (x-faces vs z-faces)
+    const sides = [
+      { n: [-1, 0, 0], factor: 0.70, pts: [[x, y, z], [x, y, z + 1], [x, y + 1, z + 1], [x, y + 1, z]], c: [x, y + 0.5, z + 0.5] },
+      { n: [1, 0, 0],  factor: 0.70, pts: [[x + 1, y, z + 1], [x + 1, y, z], [x + 1, y + 1, z], [x + 1, y + 1, z + 1]], c: [x + 1, y + 0.5, z + 0.5] },
+      { n: [0, 0, -1], factor: 0.52, pts: [[x, y, z], [x + 1, y, z], [x + 1, y + 1, z], [x, y + 1, z]], c: [x + 0.5, y + 0.5, z] },
+      { n: [0, 0, 1],  factor: 0.52, pts: [[x, y, z + 1], [x + 1, y, z + 1], [x + 1, y + 1, z + 1], [x, y + 1, z + 1]], c: [x + 0.5, y + 0.5, z + 1] }
+    ];
+    for (const s of sides) {
+      const [nx, , nz] = s.n;
+      if (VOXEL_SET.has((x + nx) + "," + y + "," + (z + nz))) continue;  // interior face — hidden
+      // face points toward the camera if normal · offset > 0
+      const dot = s.n[0] * offset.x + s.n[2] * offset.z;
+      if (dot <= 0) continue;
+      faces.push(makeFace(color, "side", s.pts[0], s.pts[1], s.pts[2], s.pts[3], s.c, s.factor, offset));
+    }
+  }
+
+  // Painter's algorithm: draw far faces first
+  faces.sort((a, b) => a.depth - b.depth);
+
+  for (const f of faces) {
+    const pts = f.world.map(p => projectPoint(p[0], p[1], p[2], view.yaw, view.pitch, view.zoom));
+    ctx.beginPath();
+    ctx.moveTo(pts[0][0], pts[0][1]);
+    for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1]);
+    ctx.closePath();
+    ctx.fillStyle = f.color;
+    ctx.fill();
+    ctx.strokeStyle = shade(f.rawColor, 0.35);
+    ctx.lineWidth = 0.75;
+    ctx.stroke();
+  }
+}
+
+// Build a face object; depth = dot(center - CENTER, offset) (smaller = farther)
+function makeFace(rawColor, kind, p0, p1, p2, p3, center, factor, offset) {
+  const [cx, cy, cz] = center;
+  const depth = (cx - CENTER[0]) * offset.x + (cy - CENTER[1]) * offset.y + (cz - CENTER[2]) * offset.z;
+  return {
+    world: [p0, p1, p2, p3],
+    rawColor: rawColor,
+    color: kind === "top" ? rawColor : shade(rawColor, factor),
+    kind: kind,
+    depth: depth
+  };
+}
+
+/* ------------------------------------------------------------------
+ *  Init / resize
+ * ------------------------------------------------------------------ */
+function fitScale() {
+  FIT_SCALE = computeFitScale();
+}
+
+/* ------------------------------------------------------------------
+ *  Test / public API
+ * ------------------------------------------------------------------ */
+window.pagoda = {
+  voxels: () => VOXELS.map(v => [v[0], v[1], v[2], v[3]]),
+  setView: (yawDeg, pitchDeg, zoom) => {
+    view.yaw = yawDeg; view.pitch = pitchDeg; view.zoom = zoom;
+    clampView();
+    draw();
+  },
+  getView: () => ({ yaw: view.yaw, pitch: view.pitch, zoom: view.zoom }),
+  project: (x, y, z) => {
+    computeViewCenter(view.yaw, view.pitch);
+    return projectPoint(x, y, z, view.yaw, view.pitch, view.zoom);
+  },
+  canvas: canvas
+};
+
+/* ------------------------------------------------------------------
+ *  Interaction
+ * ------------------------------------------------------------------ */
+const btn = document.getElementById("resetBtn");
+btn.addEventListener("click", () => {
+  window.pagoda.setView(DEFAULT_VIEW.yaw, DEFAULT_VIEW.pitch, DEFAULT_VIEW.zoom);
+});
+
+let dragging = false, startX = 0, startY = 0, startYaw = 0, startPitch = 0;
+
+canvas.addEventListener("mousedown", e => {
+  dragging = true;
+  startX = e.clientX; startY = e.clientY;
+  startYaw = view.yaw; startPitch = view.pitch;
+  canvas.style.cursor = "grabbing";
+});
+window.addEventListener("mousemove", e => {
+  if (!dragging) return;
+  const dx = e.clientX - startX;
+  const dy = e.clientY - startY;
+  view.yaw = startYaw + dx * 0.4;          // drag right -> orbit right
+  view.pitch = startPitch - dy * 0.4;       // drag up -> camera higher
+  draw();
+});
+window.addEventListener("mouseup", () => {
+  dragging = false;
+  canvas.style.cursor = "grab";
+});
+
+canvas.addEventListener("wheel", e => {
+  e.preventDefault();
+  const factor = Math.exp(-e.deltaY * 0.0012);
+  view.zoom = Math.min(CLAMP_ZOOM[1], Math.max(CLAMP_ZOOM[0], view.zoom * factor));
+  draw();
+}, { passive: false });
+
+// Touch support (single finger drag + wheel-free pinch is out of scope)
+let lastTouch = null;
+canvas.addEventListener("touchstart", e => {
+  if (e.touches.length === 1) {
+    lastTouch = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+  }
+  e.preventDefault();
+}, { passive: false });
+canvas.addEventListener("touchmove", e => {
+  if (e.touches.length === 1 && lastTouch) {
+    const dx = e.touches[0].clientX - lastTouch.x;
+    const dy = e.touches[0].clientY - lastTouch.y;
+    view.yaw += dx * 0.4;
+    view.pitch = Math.min(CLAMP_PITCH[1], Math.max(CLAMP_PITCH[0], view.pitch - dy * 0.4));
+    draw();
+    lastTouch = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+  }
+  e.preventDefault();
+}, { passive: false });
+canvas.addEventListener("touchend", () => { lastTouch = null; });
+
+/* ------------------------------------------------------------------
+ *  Boot
+ * ------------------------------------------------------------------ */
+fitScale();
+window.pagoda.setView(DEFAULT_VIEW.yaw, DEFAULT_VIEW.pitch, DEFAULT_VIEW.zoom);
+</script>
+</body>
+</html>
