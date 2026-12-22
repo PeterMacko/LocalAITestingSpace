@@ -24,6 +24,8 @@ window.T = {
 };
 """
 
+REC = "window.__errs = window.__errs || []; window.addEventListener('error', e => window.__errs.push(String(e.message))); window.addEventListener('unhandledrejection', e => window.__errs.push('rejection: ' + String(e.reason)));"
+
 def run_suite(url):
     R = {}
     _js = globals()["js"]
@@ -35,10 +37,19 @@ def run_suite(url):
     jl = lambda v: json.loads(v or "[]")
     def chk(name, ok, detail=""):
         R[name] = [bool(ok), detail]
+    ERRS = []
     new_tab(url); wait_for_load(); time.sleep(0.5)
+    try: cdp('Page.addScriptToEvaluateOnNewDocument', source=REC)   # runs before the page's own scripts, survives reloads
+    except Exception: pass
+    def collect():
+        e = js("JSON.stringify(window.__errs || [])")
+        try: ERRS.extend(json.loads(e or "[]"))
+        except Exception: pass
+    _goto = globals()["goto_url"]
+    def goto_url(u):
+        collect(); _goto(u)
     js("localStorage.clear()"); goto_url(url); wait_for_load(); time.sleep(0.5)
     js(H)
-    errs = js("(() => { window.__errs = []; window.addEventListener('error', e => window.__errs.push(e.message)); return 1 })()")
     # --- Bug 1: total with several expenses
     js("""T.add('2026-12-03','Groceries','Food',12.50); T.add('2026-12-04','Bus ticket','Transport',5); T.add('2026-12-05','Cinema','Fun',7.25);""")
     t = str(js("T.total()")); chk("bug1_total", t.startswith("24.75"), t)
@@ -107,6 +118,14 @@ def run_suite(url):
     # regression: XSS-safe description, totals with filter
     js("""T.setFilter('',''); T.add('2026-12-07','<b>bold</b>','Other',1)""")
     chk("reg_desc_not_html", js("!document.querySelector('#expense-table tbody b')"), "")
-    errs = js("JSON.stringify(window.__errs || [])")
-    chk("no_js_errors", errs == "[]", errs)
+    # budget 0 is a real budget (only an EMPTY field means "no budget")
+    js("T.setFilter('2026-12','')"); js("T.setBudget('Food', 0)"); time.sleep(0.2)
+    o0 = js("(() => { const l = T.li('Food'); return l ? l.classList.contains('over-budget') : null })()")
+    t0 = js("(() => { const l = T.li('Food'); return l ? l.textContent : '' })()") or ""
+    js("T.setBudget('Food', '')"); time.sleep(0.2)
+    oe = js("(() => { const l = T.li('Food'); return l ? l.classList.contains('over-budget') : null })()")
+    te = js("(() => { const l = T.li('Food'); return l ? l.textContent : '' })()") or ""
+    chk("feat_budget_zero_is_a_budget", o0 is True and "/" in t0 and oe is False and "/" not in te, f"zero: over={o0} text={t0!r} | empty: over={oe} text={te!r}")
+    collect()
+    chk("no_js_errors", ERRS == [], ERRS[:5])
     return R
