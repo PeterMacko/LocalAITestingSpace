@@ -1,0 +1,2 @@
+{"car00": "auto odišlo", "car01": "auto prišlo", "car02": "auto odišlo", "car03": "auto prišlo", "car04": "bez zmeny",
+ "_notes": "Verified by eye 2026-12-22 (Opus vision). car00 11:47 2->1. car01 12:04 1->2 but the arriving SUV is still MANOEUVRING in the middle of the AFTER frame (hard). car02 15:18 the SUV is mid-driveway in BEFORE, gone AFTER (hard). car03 16:52 night 1->2 with two people walking. car04 19:14 night 2/2."}

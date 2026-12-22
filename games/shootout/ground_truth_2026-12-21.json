@@ -1,0 +1,4 @@
+{"car00": "bez zmeny", "car01": "bez zmeny", "car02": "bez zmeny", "car03": "bez zmeny",
+ "car04": "auto odišlo", "car05": "auto odišlo", "car06": "auto prišlo", "car07": "auto prišlo",
+ "car08": "auto odišlo", "car09": "auto prišlo", "car10": "auto odišlo", "car11": "auto prišlo",
+ "_notes": "Verified by eye 2026-12-22 (Opus vision). car00-02 night false alarms (insect/cobweb trail), 2 cars before+after. car03 07:06 2/2. car04 2->1 (large light SUV left, person at it). car05 1->0 (compact SUV left, person). car06 0->1 compact silver SUV arrived. car07 1->2 large SUV arrived (still manoeuvring in AFTER). car08 2->1 large SUV left. car09 1->2 large SUV arrived. car10 2->1 large SUV left. car11 1->2 large SUV arrived."}

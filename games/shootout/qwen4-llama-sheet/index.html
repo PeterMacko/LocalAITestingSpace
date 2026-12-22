@@ -1,0 +1,476 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Mini Sheet</title>
+<style>
+  /* ---------- Layout: header row/col + 8x12 grid of cells ---------- */
+  body { font-family: system-ui, sans-serif; margin: 24px; color: #222; }
+  h1 { font-size: 18px; margin: 0 0 4px; }
+  p.hint { font-size: 12px; color: #777; margin: 0 0 16px; }
+  #sheet {
+    display: grid;
+    grid-template-columns: 44px repeat(8, 96px); /* row-number col + columns A-H */
+    width: max-content;
+    border: 1px solid #bbb;
+  }
+  .hdr {
+    background: #f0f0f0; font-weight: 600; font-size: 13px;
+    display: flex; align-items: center; justify-content: center;
+    border: 1px solid #ddd; height: 28px; user-select: none;
+  }
+  .cell {
+    border: 1px solid #ddd; height: 28px; padding: 3px 6px;
+    font-size: 14px; overflow: hidden; white-space: pre; text-overflow: ellipsis;
+    cursor: cell; background: #fff; box-sizing: border-box;
+  }
+  .cell:hover { outline: 1px solid #9cf; }
+  .cell input.edit {
+    width: 100%; height: 100%; border: none; outline: 2px solid #4a90d9;
+    font-size: 14px; padding: 0; margin: 0; box-sizing: border-box; background: #fffbe8;
+  }
+</style>
+</head>
+<body>
+<h1>Mini Sheet</h1>
+<p class="hint">Click a cell and type. Enter or clicking away commits. Formulas start with "=".</p>
+<div id="sheet"></div>
+
+<script>
+'use strict';
+
+/* ============================================================
+   CONFIG & HELPERS
+   ============================================================ */
+const COLS = 8, ROWS = 12;
+const LETTERS = 'ABCDEFGH';
+const STORAGE_KEY = ['sheet','v1'].join('-'); // persisted raw contents (req 13)
+const FUNCS = new Set(['SUM', 'AVG', 'MIN', 'MAX']);
+
+// All 96 valid references, e.g. "A1" .. "H12".
+const ALL_REFS = [];
+for (let r = 0; r < ROWS; r++)
+  for (let c = 0; c < COLS; c++)
+    ALL_REFS.push(LETTERS[c] + (r + 1));
+
+// "A1" -> {c:0, r:0}; numbers -> letter+row string.
+function refToRC(ref) { return { c: LETTERS.indexOf(ref[0]), r: parseInt(ref.slice(1), 10) - 1 }; }
+function rcToRef(c, r) { return LETTERS[c] + (r + 1); }
+
+// Grid references are case-insensitive; normalize and validate.
+function normRef(ref) {
+  const s = String(ref).trim().toUpperCase();
+  if (!/^[A-H][0-9]+$/.test(s)) throw new Error('Invalid cell reference: ' + ref);
+  const row = parseInt(s.slice(1), 10);
+  if (row < 1 || row > ROWS) throw new Error('Reference outside the grid: ' + ref);
+  return s;
+}
+
+/* ============================================================
+   STATE
+   ============================================================ */
+const raw = {};        // ref -> raw content string ('' when empty)
+let computed = {};     // ref -> {t:'num'|'text'|'empty'|'err', v?, s?}
+let parsedAst = {};    // ref -> formula AST (null when syntax is bad)
+let cycles = new Set();// refs that take part in a reference cycle
+
+/* ============================================================
+   FORMULA PARSER  (tokenizer + recursive descent)
+   Grammar:
+     expr := term (('+'|'-') term)*
+     term := unary (('*'|'/') unary)*
+     unary := '-' unary | atom
+     atom := number | ref | '(' expr ')' | FUNC '(' args ')'
+     arg  := range (ref ':' ref) | expr
+   Any failure throws -> the cell shows "#ERROR!".
+   ============================================================ */
+const RE_NUM = /^\d+\.?\d*|\.\d+/;      // 3, -2.5 handled via unary minus, 0.75, .5
+const RE_ID  = /^[A-Za-z]+[0-9]*/;      // A1, SUM, FOO...
+
+function isGridRef(s) {
+  // References are case-insensitive ("a1" = "A1"), so compare uppercased.
+  const u = String(s).toUpperCase();
+  return /^[A-H][0-9]+$/.test(u) && parseInt(u.slice(1), 10) >= 1 && parseInt(u.slice(1), 10) <= ROWS;
+}
+
+function tokenize(src) {
+  const toks = [];
+  let i = 0;
+  while (i < src.length) {
+    const ch = src[i];
+    if (/\s/.test(ch)) { i++; continue; }
+    if (/[0-9]/.test(ch) || (ch === '.' && /[0-9]/.test(src[i + 1] || ''))) {
+      const m = RE_NUM.exec(src.slice(i));
+      toks.push({ t: 'num', v: parseFloat(m[0]) }); i += m[0].length; continue;
+    }
+    if (/[A-Za-z]/.test(ch)) {
+      const m = RE_ID.exec(src.slice(i));
+      toks.push({ t: 'id', s: m[0] }); i += m[0].length; continue;
+    }
+    if ('+-*/(),:'.includes(ch)) { toks.push({ t: ch }); i++; continue; }
+    throw new Error('bad character');
+  }
+  return toks;
+}
+
+function parseFormula(src) {
+  const toks = tokenize(src);
+  let p = 0;
+  const peek = () => toks[p];
+  const nextIs = (t) => peek() && peek().t === t;
+  function expect(t) {
+    if (!nextIs(t)) throw new Error('expected ' + t);
+    p++;
+  }
+
+  function parseExpr() {
+    let n = parseTerm();
+    while (nextIs('+') || nextIs('-')) {
+      const op = toks[p++].t;
+      n = { k: 'bin', op, l: n, r: parseTerm() };
+    }
+    return n;
+  }
+  function parseTerm() {
+    let n = parseUnary();
+    while (nextIs('*') || nextIs('/')) {
+      const op = toks[p++].t;
+      n = { k: 'bin', op, l: n, r: parseUnary() };
+    }
+    return n;
+  }
+  function parseUnary() {
+    if (nextIs('-')) { p++; return { k: 'neg', e: parseUnary() }; }
+    if (nextIs('+')) { p++; return parseUnary(); }   // tolerate leading '+'
+    return parseAtom();
+  }
+  function parseArg() {
+    // A range only inside function arguments: REF ':' REF
+    const t0 = toks[p];
+    if (t0 && t0.t === 'id' && isGridRef(t0.s) && toks[p + 1] && toks[p + 1].t === ':') {
+      const a = t0.s.toUpperCase();
+      p += 2; // skip ref and ':'
+      const t1 = toks[p];
+      if (!t1 || t1.t !== 'id' || !isGridRef(t1.s)) throw new Error('bad range');
+      p++;
+      return { k: 'range', a, b: t1.s.toUpperCase() };
+    }
+    return { k: 'expr', node: parseExpr() };
+  }
+  function parseAtom() {
+    const tk = toks[p];
+    if (!tk) throw new Error('unexpected end');
+    if (tk.t === 'num') { p++; return { k: 'num', v: tk.v }; }
+    if (tk.t === '(')   { p++; const e = parseExpr(); expect(')'); return e; }
+    if (tk.t === 'id') {
+      const name = tk.s.toUpperCase();
+      if (FUNCS.has(name)) {                 // function call
+        p++; expect('(');
+        const args = [];
+        if (!nextIs(')')) {
+          args.push(parseArg());
+          while (nextIs(',')) { p++; args.push(parseArg()); }
+        }
+        expect(')');
+        return { k: 'func', name, args };
+      }
+      // cell reference (unknown names / out-of-grid refs -> syntax error)
+      if (!isGridRef(tk.s)) throw new Error('bad reference: ' + tk.s);
+      p++;
+      return { k: 'ref', ref: tk.s.toUpperCase() };
+    }
+    throw new Error('unexpected token');
+  }
+
+  const ast = parseExpr();
+  if (p !== toks.length) throw new Error('trailing input'); // e.g. "=1+" or "=SUM(A1"
+  return ast;
+}
+
+/* ============================================================
+   CYCLE DETECTION
+   A cell is cyclic if it can reach itself through the dependency
+   graph. Cells that merely depend on a cyclic cell get "#CYCLE!"
+   later via error propagation (the cyclic cell yields that error).
+   ============================================================ */
+function findCycles(deps) {
+  const cyclic = new Set();
+  for (const start of deps.keys()) {
+    // DFS from `start`; if we come back to `start`, it is in a cycle.
+    const stack = [...(deps.get(start) || [])];
+    const seen = new Set(stack);
+    let found = false;
+    while (stack.length) {
+      const x = stack.pop();
+      if (x === start) { found = true; break; }
+      for (const y of deps.get(x) || []) if (!seen.has(y)) { seen.add(y); stack.push(y); }
+    }
+    if (found) cyclic.add(start);
+  }
+  return cyclic;
+}
+
+/* ============================================================
+   VALUE MODEL & EVALUATION
+   Cell results: {t:'num',v} | {t:'text',s} | {t:'empty'} | {t:'err',s}
+   Errors propagate left-to-right: the first error met wins.
+   ============================================================ */
+const num = (v) => ({ t: 'num', v });
+const err = (s) => ({ t: 'err', s });
+
+// In plain arithmetic: empty counts as 0, text gives #VALUE!, errors propagate.
+function coerce(res) {
+  if (res.t === 'num')   return res;
+  if (res.t === 'empty') return num(0);
+  if (res.t === 'text')  return err('#VALUE!');
+  return res; // an error result propagates as-is
+}
+
+function evalCell(ref) {
+  if (cycles.has(ref)) return err('#CYCLE!');          // req 10
+  const r = raw[ref] || '';
+  const t = r.trim();
+  if (t === '') return { t: 'empty' };                  // req 3
+  if (/^[+-]?(\d+\.?\d*|\.\d+)$/.test(t)) return num(parseFloat(t)); // plain number
+  if (t.startsWith('=')) {                             // formula
+    const ast = parsedAst[ref];
+    if (!ast) return err('#ERROR!');                    // req 9
+    return evalNode(ast);
+  }
+  return { t: 'text', s: r };                           // shown as typed
+}
+
+function evalNode(n) {
+  switch (n.k) {
+    case 'num': return num(n.v);
+    case 'neg': {
+      const v = evalNode(n.e);
+      return v.t === 'err' ? v : num(-v.v);
+    }
+    case 'ref': return coerce(evalCell(n.ref));
+    case 'bin': {
+      const L = evalNode(n.l); if (L.t === 'err') return L;   // left-to-right: first error wins
+      const R = evalNode(n.r); if (R.t === 'err') return R;
+      switch (n.op) {
+        case '+': return num(L.v + R.v);
+        case '-': return num(L.v - R.v);
+        case '*': return num(L.v * R.v);
+        case '/': return R.v === 0 ? err('#DIV/0!') : num(L.v / R.v); // req 8
+      }
+      return err('#ERROR!'); // unreachable
+    }
+    case 'func': {
+      const nums = [];
+      for (const a of n.args) {                          // args left-to-right
+        if (a.k === 'range') {
+          // Range corners in any order; iterate rows top-down, cols left-right.
+          const A = refToRC(a.a), B = refToRC(a.b);
+          const r0 = Math.min(A.r, B.r), r1 = Math.max(A.r, B.r);
+          const c0 = Math.min(A.c, B.c), c1 = Math.max(A.c, B.c);
+          for (let rr = r0; rr <= r1; rr++) {
+            for (let cc = c0; cc <= c1; cc++) {
+              const res = evalCell(rcToRef(cc, rr));
+              if (res.t === 'err') return res;           // errors inside ranges propagate (req 11)
+              if (res.t === 'num') nums.push(res.v);     // text & empty ignored in ranges (req 6)
+            }
+          }
+        } else {
+          const v = evalNode(a.node);
+          if (v.t === 'err') return v;
+          nums.push(v.v);
+        }
+      }
+      switch (n.name) {
+        case 'SUM': return num(nums.reduce((a, b) => a + b, 0));       // of nothing = 0
+        case 'MIN': return num(nums.length ? Math.min(...nums) : 0);   // of nothing = 0
+        case 'MAX': return num(nums.length ? Math.max(...nums) : 0);   // of nothing = 0
+        case 'AVG': return nums.length ? num(nums.reduce((a, b) => a + b, 0) / nums.length)
+                                       : err('#DIV/0!');               // of nothing = #DIV/0!
+      }
+      return err('#ERROR!'); // unreachable
+    }
+  }
+  return err('#ERROR!');
+}
+
+/* ============================================================
+   NUMBER FORMATTING (req 4)
+   Integers print without decimals; otherwise round to at most
+   10 decimal places and drop trailing zeros.
+   ============================================================ */
+function fmtNum(v) {
+  if (!Number.isFinite(v)) return '#ERROR!';
+  if (Number.isInteger(v)) return String(v);            // "14", not "14.0"
+  let r = Math.round(v * 1e10) / 1e10;
+  if (!Number.isFinite(r)) return '#ERROR!';
+  let s = String(r);
+  if (s.includes('e') || s.includes('E')) {             // extreme values: fallback
+    s = r.toFixed(10).replace(/0+$/, '').replace(/\.$/, '');
+  }
+  return s;                                             // trailing zeros already gone via String()
+}
+
+function displayOf(res) {
+  switch (res.t) {
+    case 'num':   return fmtNum(res.v);
+    case 'text':  return res.s;
+    case 'empty': return '';
+    default:      return res.s;                         // error strings
+  }
+}
+
+/* ============================================================
+   RECOMPUTE & PERSISTENCE
+   ============================================================ */
+function recompute() {
+  parsedAst = {};
+  const depGraph = new Map(); // owner -> set of referenced cells
+  for (const ref of ALL_REFS) {
+    const t = (raw[ref] || '').trim();
+    if (!t.startsWith('=')) continue;
+    try {
+      const ast = parseFormula(t.slice(1));
+      parsedAst[ref] = ast;
+      // gather this formula's references
+      const targets = [];
+      (function walk(n) {
+        if (n.k === 'ref') targets.push(n.ref);
+        else if (n.k === 'range') { targets.push(n.a); targets.push(n.b); }
+        else if (n.k === 'bin') { walk(n.l); walk(n.r); }
+        else if (n.k === 'neg') walk(n.e);
+        else if (n.k === 'func') n.args.forEach(a => a.k === 'range' ? (targets.push(a.a), targets.push(a.b)) : walk(a.node));
+      })(ast);
+      depGraph.set(ref, new Set(targets));
+    } catch (e) {
+      parsedAst[ref] = null; // bad syntax -> "#ERROR!"
+    }
+  }
+  cycles = findCycles(depGraph);
+  computed = {};
+  for (const ref of ALL_REFS) computed[ref] = evalCell(ref);
+  renderAll();
+}
+
+function save() {
+  try { localStorage.setItem(STORAGE_KEY, JSON.stringify(raw)); } catch (e) { /* storage unavailable */ }
+}
+function load() {
+  try {
+    const data = JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}');
+    if (data && typeof data === 'object')
+      for (const k of Object.keys(data)) raw[normRef(k)] = String(data[k]);
+  } catch (e) { /* corrupted storage -> start empty */ }
+}
+
+/* ============================================================
+   UI: build the grid, cell editing
+   ============================================================ */
+const sheetEl = document.getElementById('sheet');
+const cellEls = {};
+
+function buildGrid() {
+  // corner + column letters A-H above the grid (req 1)
+  const corner = document.createElement('div');
+  corner.className = 'hdr';
+  sheetEl.appendChild(corner);
+  for (let c = 0; c < COLS; c++) {
+    const h = document.createElement('div');
+    h.className = 'hdr';
+    h.textContent = LETTERS[c];
+    sheetEl.appendChild(h);
+  }
+  // one row per grid row: row number on the left, then 8 cells
+  for (let r = 0; r < ROWS; r++) {
+    const rh = document.createElement('div');
+    rh.className = 'hdr';
+    rh.textContent = String(r + 1);
+    sheetEl.appendChild(rh);
+    for (let c = 0; c < COLS; c++) {
+      const ref = rcToRef(c, r);
+      const cell = document.createElement('div');
+      cell.className = 'cell';
+      cell.dataset.ref = ref;
+      cell.addEventListener('click', () => startEdit(ref));
+      sheetEl.appendChild(cell);
+      cellEls[ref] = cell;
+    }
+  }
+}
+
+function renderAll() {
+  for (const ref of ALL_REFS) {
+    const el = cellEls[ref];
+    el.textContent = displayOf(computed[ref]);
+    el.title = raw[ref] || ''; // hover shows the raw content
+  }
+}
+
+/* Editing: clicking a cell swaps in an input showing the RAW content;
+   Enter or leaving (blur) commits, Escape cancels. */
+let edit = null; // { ref, input, done }
+
+function startEdit(ref) {
+  if (edit && !edit.done) return; // another edit is active (its blur will commit first)
+  const cell = cellEls[ref];
+  const input = document.createElement('input');
+  input.className = 'edit';
+  input.value = raw[ref] || '';   // show raw content while editing (req 2)
+  cell.textContent = '';
+  cell.appendChild(input);
+  input.focus();
+  input.select();
+  edit = { ref, input, done: false };
+
+  input.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter')  { e.preventDefault(); commitEdit(); }
+    if (e.key === 'Escape') { e.preventDefault(); cancelEdit(); }
+  });
+  input.addEventListener('blur', () => { if (!edit.done) commitEdit(); }); // leaving the cell commits
+}
+
+function commitEdit() {
+  if (!edit || edit.done) return;
+  edit.done = true;
+  const ref = edit.ref, value = edit.input.value;
+  edit = null;
+  setRaw(ref, value); // saves to localStorage + recomputes + re-renders (reqs 12, 13)
+}
+
+function cancelEdit() {
+  if (!edit || edit.done) return;
+  edit.done = true;
+  edit = null;
+  renderAll(); // discard changes, show computed values again
+}
+
+// Low-level setter used by both the UI and the public API.
+function setRaw(ref, value) {
+  const r = normRef(ref);
+  if (value === '' || value == null) delete raw[r]; else raw[r] = String(value);
+  save();
+  recompute(); // immediate recomputation of every cell (req 12)
+}
+
+/* ============================================================
+   PUBLIC TEST API (req 14)
+   ============================================================ */
+window.sheet = {
+  set(ref, value) { setRaw(ref, value); return window.sheet.get(ref); },
+  get(ref)  { return displayOf(computed[normRef(ref)]); },
+  raw(ref)  { const r = normRef(ref); return raw[r] !== undefined ? raw[r] : ''; },
+  clear() {
+    for (const ref of ALL_REFS) delete raw[ref];
+    try { localStorage.removeItem(STORAGE_KEY); } catch (e) {}
+    recompute();
+  },
+};
+
+/* ============================================================
+   BOOT
+   ============================================================ */
+buildGrid();
+load();        // restore saved raw contents after a page reload (req 13)
+recompute();
+</script>
+</body>
+</html>

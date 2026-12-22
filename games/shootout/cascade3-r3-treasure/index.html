@@ -1,0 +1,491 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Treasure Hunt</title>
+<style>
+  /* ================= Theme ================= */
+  :root {
+    --bg: #f3eee2;
+    --card: #fffdf7;
+    --ink: #23262b;
+    --line: #d9d2c0;
+    --accent: #e2574c;
+  }
+
+  * { box-sizing: border-box; }
+
+  body {
+    margin: 0;
+    min-height: 100vh;
+    display: flex;
+    justify-content: center;
+    padding: 28px 16px 60px;
+    background: var(--bg);
+    color: var(--ink);
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+
+  main {
+    width: min(92vw, 540px);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+  }
+
+  h1 { margin: 0 0 18px; font-size: 1.5rem; text-align: center; }
+
+  /* ================= Board ================= */
+  .board {
+    position: relative;
+    width: min(86vw, 420px);
+    aspect-ratio: 1 / 1;
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    grid-template-rows: repeat(4, 1fr);
+    background: #eae3d0;
+    border: 3px solid var(--ink);
+    border-radius: 14px;
+    overflow: hidden;
+    box-shadow: 0 12px 26px rgba(0, 0, 0, .12);
+  }
+
+  .cell {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: clamp(14px, 4vw, 28px);
+    border-right: 1px solid var(--line);
+    border-bottom: 1px solid var(--line);
+  }
+  .cell[data-col="3"] { border-right: none; }
+  .cell[data-row="3"] { border-bottom: none; }
+  .cell.here { background: rgba(255, 213, 79, .35); }
+
+  /* ================= Player & treasure ================= */
+  .player,
+  .treasure {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 25%;
+    height: 25%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    pointer-events: none;
+    transition: transform 400ms ease-in-out;
+  }
+  .player { z-index: 3; font-size: clamp(24px, 6vw, 42px); }
+  .treasure { z-index: 2; font-size: clamp(24px, 6vw, 42px); }
+  .treasure.pop { animation: treasurePop .45s cubic-bezier(.34, 1.56, .64, 1); }
+  @keyframes treasurePop {
+    from { scale: .2; opacity: 0; }
+    to   { scale: 1; opacity: 1; }
+  }
+  .player.bumping { animation: bumpPulse .4s ease; }
+  @keyframes bumpPulse {
+    0%, 100% { scale: 1; }
+    50% { scale: .85; }
+  }
+
+  /* ================= Status & result ================= */
+  .status {
+    margin-top: 16px;
+    min-height: 1.5em;
+    text-align: center;
+    font-weight: 600;
+  }
+
+  .result {
+    margin-top: 10px;
+    padding: 12px 18px;
+    border-radius: 10px;
+    border: 2px solid;
+    text-align: center;
+    font-weight: 700;
+  }
+  .result.success { background: #e9f7ee; border-color: #2e7d32; color: #1b5e20; }
+  .result.fail    { background: #fdeceb; border-color: #b71c1c; color: #b71c1c; }
+  .result.hidden { display: none; }
+
+  /* ================= "Your path" block ================= */
+  .path-block {
+    margin-top: 18px;
+    width: min(86vw, 420px);
+    padding: 14px 16px 16px;
+    background: var(--card);
+    border: 2px solid var(--ink);
+    border-radius: 12px;
+  }
+  .path-block h2 {
+    margin: 0 0 10px;
+    font-size: .85rem;
+    text-transform: uppercase;
+    letter-spacing: .08em;
+    color: #5a5343;
+  }
+
+  .path-arrows {
+    min-height: 36px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+  }
+  .path-arrows .arrow {
+    display: inline-block;
+    padding: 2px 8px;
+    background: #f2ebd7;
+    border-radius: 6px;
+    animation: arrowPop .22s ease;
+  }
+  .path-arrows .arrow.current {
+    background: #ffd54f;
+    box-shadow: inset 0 0 0 2px #b8860b;
+    transform: translateY(-2px);
+  }
+  @keyframes arrowPop {
+    from { transform: scale(.3); opacity: 0; }
+    to   { transform: scale(1); opacity: 1; }
+  }
+
+  .path-empty { font-size: 28px; line-height: 1.1; color: #6b6350; }
+  .path-empty.hidden { display: none; }
+
+  .moves-count { margin-top: 10px; font-weight: 700; }
+
+  /* ================= Buttons ================= */
+  .controls {
+    margin-top: 20px;
+    width: min(86vw, 420px);
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .btn-row { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; }
+
+  button {
+    font: inherit;
+    font-weight: 600;
+    color: var(--ink);
+    background: var(--card);
+    border: 2px solid var(--ink);
+    border-radius: 10px;
+    padding: 10px 18px;
+    cursor: pointer;
+    transition: transform .08s ease, opacity .15s ease;
+  }
+  button:hover:not(:disabled) { transform: translateY(-1px); }
+  button:disabled { opacity: .4; cursor: not-allowed; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button.newgame { border-style: dashed; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Treasure Hunt</h1>
+
+  <!-- 4x4 board; cells, player and treasure are created by the script -->
+  <div class="board" id="board"></div>
+
+  <div class="status" id="status" role="status">Planning phase: plan your route with the buttons or arrow keys, then press Run.</div>
+
+  <!-- Final result (hidden until the run finishes) -->
+  <div class="result hidden" id="result" role="alert"></div>
+
+  <!-- Planned path, shown as a row of arrows -->
+  <section class="path-block" aria-label="Your path">
+    <h2>Your path</h2>
+    <div class="path-arrows" id="path-arrows"></div>
+    <div class="path-empty" id="path-empty">(no moves yet)</div>
+    <div class="moves-count" id="moves-count">Moves: 0</div>
+  </section>
+
+  <div class="controls">
+    <div class="btn-row">
+      <button id="btn-up">Up</button>
+      <button id="btn-down">Down</button>
+      <button id="btn-left">Left</button>
+      <button id="btn-right">Right</button>
+    </div>
+    <div class="btn-row">
+      <button id="btn-undo">Undo last move</button>
+      <button id="btn-clear">Clear path</button>
+      <button id="btn-run" class="primary">Run</button>
+      <button id="btn-new" class="newgame">New game</button>
+    </div>
+  </div>
+</main>
+
+<script>
+(() => {
+  'use strict';
+
+  /* ---------- DOM references ---------- */
+  const boardEl = document.getElementById('board');
+  const statusEl = document.getElementById('status');
+  const resultEl = document.getElementById('result');
+  const pathArrowsEl = document.getElementById('path-arrows');
+  const pathEmptyEl = document.getElementById('path-empty');
+  const movesEl = document.getElementById('moves-count');
+  const btnUp = document.getElementById('btn-up');
+  const btnDown = document.getElementById('btn-down');
+  const btnLeft = document.getElementById('btn-left');
+  const btnRight = document.getElementById('btn-right');
+  const btnUndo = document.getElementById('btn-undo');
+  const btnClear = document.getElementById('btn-clear');
+  const btnRun = document.getElementById('btn-run');
+  const btnNew = document.getElementById('btn-new');
+
+  /* ---------- Constants ---------- */
+  const N = 4;                     // board is N x N
+  const START = { r: 0, c: 0 };    // top-left cell = row 1, column 1 (1-based)
+  const STEP_MS = 400;             // animation length of one step
+  const ARROW_CHAR = { up: '↑', down: '↓', left: '←', right: '→' };
+  const MOVE_DELTA = {
+    up:    { dr: -1, dc: 0 },
+    down:  { dr: 1, dc: 0 },
+    left:  { dr: 0, dc: -1 },
+    right: { dr: 0, dc: 1 },
+  };
+
+  /* ---------- Game state ---------- */
+  const state = {
+    phase: 'planning',             // 'planning' | 'running' | 'over'
+    player: { ...START },
+    treasure: { r: 0, c: 0 },
+    path: [],                      // [{ dir: 'up'|'down'|'left'|'right' }]
+  };
+  const arrowSpans = [];           // currently rendered arrow spans, in path order
+  let runToken = 0;                // guards runs superseded by a new game
+
+  /* ---------- Build the board: 4x4 cells + player + treasure ---------- */
+  const cells = [];
+  for (let r = 0; r < N; r++) {
+    for (let c = 0; c < N; c++) {
+      const cell = document.createElement('div');
+      cell.className = 'cell';
+      cell.dataset.row = String(r);
+      cell.dataset.col = String(c);
+      cells.push(cell);
+      boardEl.appendChild(cell);
+    }
+  }
+
+  const playerEl = document.createElement('span');
+  playerEl.className = 'player';
+  playerEl.textContent = '🧍';
+  boardEl.appendChild(playerEl);
+
+  const treasureEl = document.createElement('span');
+  treasureEl.className = 'treasure pop';
+  treasureEl.textContent = '💎';
+  boardEl.appendChild(treasureEl);
+
+  /* ---------- Helpers ---------- */
+  const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+  function setStatus(text) { statusEl.textContent = text; }
+
+  function randomTreasureCell() {
+    const free = [];
+    for (let r = 0; r < N; r++) {
+      for (let c = 0; c < N; c++) {
+        if (!(r === START.r && c === START.c)) free.push({ r, c });
+      }
+    }
+    return free[Math.floor(Math.random() * free.length)];
+  }
+
+  /* ---------- Rendering ---------- */
+  function renderPlayerPosition() {
+    // Percentages of the player element's own size move it one cell at a time.
+    playerEl.style.transform = `translate(${state.player.c * 100}%, ${state.player.r * 100}%)`;
+    cells.forEach((cell) => cell.classList.remove('here'));
+    const here = cells[state.player.r * N + state.player.c];
+    if (here) here.classList.add('here');
+  }
+
+  function renderPathBlock() {
+    // Remove arrow spans left over from Undo / Clear (only the tail changes).
+    while (arrowSpans.length > state.path.length) {
+      arrowSpans.pop().remove();
+    }
+    // Create arrow spans for moves that are not represented yet (they animate in).
+    state.path.forEach((mv, i) => {
+      if (!arrowSpans[i]) {
+        const span = document.createElement('span');
+        span.className = 'arrow';
+        span.textContent = ARROW_CHAR[mv.dir];
+        arrowSpans.push(span);
+        pathArrowsEl.appendChild(span);
+      }
+    });
+    // Show "(no moves yet)" only while the path is empty.
+    pathEmptyEl.classList.toggle('hidden', state.path.length > 0);
+    movesEl.textContent = `Moves: ${state.path.length}`;
+  }
+
+  /* ---------- Controls enabling ---------- */
+  function setControlsEnabled(enabled) {
+    [btnUp, btnDown, btnLeft, btnRight, btnUndo, btnClear, btnRun].forEach((btn) => {
+      btn.disabled = !enabled;
+    });
+  }
+
+  /* ---------- Planning actions ---------- */
+  function addMove(dir) {
+    if (state.phase !== 'planning') return;
+    state.path.push({ dir });
+    renderPathBlock();
+  }
+
+  function undoMove() {
+    if (state.phase !== 'planning' || state.path.length === 0) return;
+    state.path.pop();
+    renderPathBlock();
+  }
+
+  function clearPath() {
+    if (state.phase !== 'planning') return;
+    state.path = [];
+    renderPathBlock();
+  }
+
+  /* ---------- Run phase ---------- */
+  async function runPath() {
+    if (state.phase !== 'planning') return;
+
+    const token = ++runToken;          // this run owns the game until it ends or New game resets it
+    state.phase = 'running';
+    setControlsEnabled(false);
+
+    const arrowEls = Array.from(pathArrowsEl.querySelectorAll('.arrow'));
+    let steppedOnTreasure = false;
+
+    for (let i = 0; i < state.path.length; i++) {
+      if (token !== runToken) return;   // a new game superseded this run
+
+      const mv = state.path[i];
+      const delta = MOVE_DELTA[mv.dir];
+      const next = { r: state.player.r + delta.dr, c: state.player.c + delta.dc };
+
+      arrowEls[i].classList.add('current');   // highlight the arrow being executed
+
+      if (next.r < 0 || next.r >= N || next.c < 0 || next.c >= N) {
+        // Bump: stay in place for this step, show a message, then continue with the next move.
+        setStatus('Bump!');
+        playerEl.classList.add('bumping');
+        await sleep(STEP_MS);
+        playerEl.classList.remove('bumping');
+      } else {
+        state.player.r = next.r;
+        state.player.c = next.c;
+        renderPlayerPosition();
+        // Track whether the player ever stood on the treasure (even if they leave it later).
+        if (state.player.r === state.treasure.r && state.player.c === state.treasure.c) {
+          steppedOnTreasure = true;
+        }
+        await sleep(STEP_MS);
+      }
+
+      if (token !== runToken) return;   // a new game superseded this run mid-step
+      arrowEls[i].classList.remove('current');
+    }
+
+    if (token !== runToken) return;   // a new game superseded this run during the last step
+    finishRun(steppedOnTreasure);
+  }
+
+  function finishRun(steppedOnTreasure) {
+    state.phase = 'over';
+
+    const p = state.player;
+    const t = state.treasure;
+    const endedOnTreasure = p.r === t.r && p.c === t.c;
+    let message;
+    let tone;
+
+    if (state.path.length === 0) {
+      tone = 'fail';
+      message = `Failed: empty path (player still at row ${p.r + 1}, column ${p.c + 1}).`;
+    } else if (endedOnTreasure) {
+      tone = 'success';
+      message = `Success! You ended on the treasure at row ${p.r + 1}, column ${p.c + 1}.`;
+    } else if (steppedOnTreasure) {
+      tone = 'fail';
+      message = `Failed: passed the treasure too early but did not end on it (ended at row ${p.r + 1}, column ${p.c + 1}).`;
+    } else {
+      tone = 'fail';
+      message = `Failed: ended on the wrong cell (ended at row ${p.r + 1}, column ${p.c + 1}).`;
+    }
+
+    resultEl.textContent = message;
+    resultEl.classList.remove('hidden', 'success', 'fail');
+    resultEl.classList.add(tone);
+    setControlsEnabled(false);
+    setStatus('Run complete.');
+  }
+
+  /* ---------- New game ---------- */
+  function newGame() {
+    runToken++;                        // make any in-flight run obsolete
+    state.phase = 'planning';
+    state.player = { ...START };
+    state.path = [];
+    state.treasure = randomTreasureCell();
+
+    // Return the player to the start cell.
+    playerEl.classList.remove('bumping');
+    playerEl.style.transform = `translate(${state.player.c * 100}%, ${state.player.r * 100}%)`;
+
+    // Place the treasure on a random cell that is not the start.
+    treasureEl.style.transform = `translate(${state.treasure.c * 100}%, ${state.treasure.r * 100}%)`;
+
+    // Restart the treasure's pop-in animation.
+    treasureEl.classList.remove('pop');
+    void treasureEl.offsetWidth;       // force reflow so the animation can restart
+    treasureEl.classList.add('pop');
+
+    // Clear the result area.
+    resultEl.classList.add('hidden');
+    resultEl.classList.remove('success', 'fail');
+    resultEl.textContent = '';
+
+    renderPlayerPosition();
+    renderPathBlock();
+    setStatus('Planning phase: plan your route with the buttons or arrow keys, then press Run.');
+    setControlsEnabled(true);
+  }
+
+  /* ---------- Keyboard arrows (planning phase only) ---------- */
+  document.addEventListener('keydown', (event) => {
+    if (state.phase !== 'planning') return;
+    const dir = {
+      ArrowUp: 'up',
+      ArrowDown: 'down',
+      ArrowLeft: 'left',
+      ArrowRight: 'right',
+    }[event.key];
+    if (!dir) return;
+    event.preventDefault();            // keep the page from scrolling
+    addMove(dir);
+  });
+
+  /* ---------- Wire buttons and start ---------- */
+  btnUp.addEventListener('click', () => addMove('up'));
+  btnDown.addEventListener('click', () => addMove('down'));
+  btnLeft.addEventListener('click', () => addMove('left'));
+  btnRight.addEventListener('click', () => addMove('right'));
+  btnUndo.addEventListener('click', undoMove);
+  btnClear.addEventListener('click', clearPath);
+  btnRun.addEventListener('click', runPath);
+  btnNew.addEventListener('click', newGame);
+
+  newGame();
+})();
+</script>
+</body>
+</html>

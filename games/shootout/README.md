@@ -38,7 +38,7 @@ Four local models in the 30–35B MoE class, the same tasks, the same agent (Her
 | 3D voxel pagoda (16) | [**16/16, 20.4 min**](qwen4-pagoda/) | [16/16, limit 60 min](inkling-pagoda/) | – | – |
 | Camera: 12 car-gate events, did a car leave/arrive? | **12/12, 18 s each** | 12/12, 102 s each | no vision | no vision |
 
-"Limit" = the agent was still testing when its time ran out; the score is for the file it had written by then. "–" = not run (too slow on this machine to be worth it). Every task is a **single run**, so differences of 1–2 checks are noise.
+"Limit" = the agent was still testing when its time ran out; the score is for the file it had written by then. "–" = not run (too slow on this machine to be worth it). Every task in this table is a **single run**, so differences of 1–2 checks are noise; see Round 2 below for repeats with frozen suites.
 
 \* Both failures come from one design choice: the player jumps back to the start 250 ms after the run. Steps, bumps and results are correct, and the prompt doesn't say where the player must stay; arguably 17/17.  
 \*\* One real defect (budget inputs disappear when no month is selected) counted twice; 16/17 is fairer.  
@@ -55,9 +55,46 @@ Four local models in the 30–35B MoE class, the same tasks, the same agent (Her
 - Big claims from videos and model cards did not carry over to a 6 GB card. Engine support (Strata vs llama.cpp) and conversation-cache reuse mattered more than the model's headline benchmarks.
 - **Camera:** both vision models got 12/12 on one day of 12 events, labelled by an AI reviewer. That shows both can do the job, not that they are equal.
 
-## Next tests (from the review)
-1. Three runs each of treasure and expense for Qwen and Cascade-3, with equal limits and logged sampling.
-2. Qwen4 on llama.cpp for the same tasks, to separate model from engine.
-3. Spreadsheet for Cascade-3.
-4. Repair the lenient checks, add a broken 3D version, then freeze the suites before any run.
-5. A harder camera set: several days, rain, two cars moving.
+## Round 2 (same day, after the review)
+All five review suggestions were carried out. The suites were **repaired and frozen before these runs** ([`tests/FROZEN.md`](../../tests/FROZEN.md), commit `1be37fc`, sha256 per suite). Expense now has 18 checks: `no_js_errors` really works, and a new check requires that a budget of 0 counts as a budget. Same 45-minute limit for every run; sampling is logged in [`round2.sh`](round2.sh).
+
+### Repeat runs (frozen suites)
+
+| Task | Qwen4 on Strata, runs 1 / 2 / 3 | Cascade-3 on llama.cpp, runs 1 / 2 / 3 |
+|---|---|---|
+| Treasure (17) | [17](qwen4-treasure/) / [17](qwen4-r2-treasure/) / [17](qwen4-r3-treasure/) – **7.6 / 8.1 / 8.9 min** | [17](cascade3-treasure/) (limit) / [5¹](cascade3-r2-treasure/) (31.9 min) / [15²](cascade3-r3-treasure/) (28.1 min) |
+| Expense (18) | [17](qwen4-expense/) / [18](qwen4-r2-expense/) / [17](qwen4-r3-expense/) – **3.0 / 3.5 / 3.2 min** | [3](cascade3-expense/) (limit, file untouched) / [**18**](cascade3-r2-expense/) (34.2 min) / [**18**](cascade3-r3-expense/) (42.1 min) |
+| Spreadsheet (22) | [22](qwen4-sheet/) (7.2 min) | **0** – no file written in 45 min |
+
+Round-1 expense results rescored with the 18-check suite: Inkling 17, Ornith 16. Qwen (2 of 3 runs), Inkling and Qwen on llama.cpp all treat a budget of 0 as "no budget"; Cascade-3 runs 2 and 3 are the only ones that got every expense check right.
+
+¹ The game works, but its cells are 81×97 px instead of square, so the frozen suite can't find the board. With cell height ignored it scores 16/17 (only the "square cells" rule fails). The frozen number stands.
+² Real defects: the treasure appears in only 2 different places, and the first arrow isn't highlighted at the start of a run.
+
+### Same Qwen4 model on llama.cpp instead of Strata (separates model from engine)
+Same files (GSQ IQ3_XXS + Q6_K_XL engram), same sampling as the old llama.cpp service, reasoning high.
+
+| Task | Qwen4 on Strata | Qwen4 on llama.cpp |
+|---|---|---|
+| Treasure (17) | 17/17, 7.6–8.9 min | [17/17](qwen4-llama-treasure/), 15.7 min |
+| Expense (18) | 17–18/18, 3.0–3.5 min | [17/18](qwen4-llama-expense/), 10.9 min |
+| Spreadsheet (22) | 22/22, 7.2 min | [22/22](qwen4-llama-sheet/), 24.1 min |
+| 3D pagoda (16) | 16/16, 20.4 min | [16/16](qwen4-llama-pagoda/), 20.4 min |
+
+The model is equally good on both engines; **Strata makes it 2–3× faster** on the text tasks. (The 3D times are equal because most of that run is the agent testing in the browser, not generating.) On llama.cpp Qwen4 is still faster than Cascade-3 on llama.cpp and scores better.
+
+### Harder camera set: 31 events over 4 days
+Labelled by AI review with each pair checked by eye ([ground truth files](./)). Includes 6 night false alarms from insects and cobwebs in front of the lens (5 in a row on 20 Dec), fog with a person walking, and cars caught mid-manoeuvre.
+
+| | Qwen4 | Inkling 2 Mini |
+|---|---|---|
+| Correct | **31/31** | **31/31** |
+| Time per event (median) | **17–18 s** | 101–105 s |
+
+Both are reliable for this job; Qwen is ~6× faster.
+
+### Conclusions after round 2
+- **Keeping Qwen4 on Strata is confirmed.** Over 3 runs it never dropped below 17/17 treasure and 17/18 expense, always in under 9 minutes.
+- **Cascade-3 can do the work, but is unpredictable:** across 3 runs it scored 3, 18 and 18 on expense and 17, 5 (16 functionally) and 15 on treasure, and it produced nothing on the spreadsheet. It is 4–10× slower than Qwen on Strata.
+- **The engine matters as much as the model:** the same Qwen4 is 2–3× slower on llama.cpp with the same scores.
+- Remaining weakness: the 3D suite still can't detect a missing depth sort in this scene (see `tests/FROZEN.md`).

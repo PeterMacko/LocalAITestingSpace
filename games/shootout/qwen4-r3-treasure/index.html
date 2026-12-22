@@ -1,0 +1,460 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Treasure Hunt — Plan &amp; Run</title>
+<style>
+  /* ---- Clean, simple look ---- */
+  * { box-sizing: border-box; }
+  body {
+    font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+    background: #eef1f5;
+    color: #1f2430;
+    display: flex;
+    justify-content: center;
+    padding: 24px 12px;
+    margin: 0;
+  }
+  .card {
+    background: #ffffff;
+    border: 1px solid #d8dee7;
+    border-radius: 14px;
+    padding: 20px 22px 26px;
+    width: 100%;
+    max-width: 460px;
+    box-shadow: 0 6px 18px rgba(20,30,50,.08);
+    text-align: center;
+  }
+  h1 { font-size: 1.35rem; margin: 0 0 4px; }
+  .subtitle { font-size: .85rem; color: #667085; margin-bottom: 14px; }
+
+  /* Phase badge (PLANNING / RUNNING / FINISHED) */
+  .phase {
+    display: inline-block;
+    font-size: .72rem;
+    font-weight: 700;
+    letter-spacing: .06em;
+    padding: 4px 12px;
+    border-radius: 999px;
+    background: #e6f0ff;
+    color: #1d4ed8;
+    margin-bottom: 14px;
+  }
+
+  /* ---- Board: centered grid of square cells ---- */
+  #board {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 6px;
+    width: 300px;
+    margin: 0 auto 18px;   /* centered */
+  }
+  .cell {
+    aspect-ratio: 1 / 1;          /* keeps every cell square */
+    background: #f7f9fc;
+    border: 1px solid #d3dae4;
+    border-radius: 8px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 1.9rem;
+    line-height: 1;
+    user-select: none;
+  }
+
+  /* ---- "Your path" block (separate from the board) ---- */
+  .pathbox {
+    border: 1px dashed #c4ccd8;
+    border-radius: 10px;
+    padding: 10px 12px;
+    margin-bottom: 16px;
+    background: #fbfcfe;
+  }
+  .pathbox .label {
+    font-size: .78rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: .05em;
+    color: #667085;
+    margin-bottom: 6px;
+  }
+  #path {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    justify-content: center;
+    min-height: 34px;
+    align-items: center;
+    font-size: 1.5rem;
+  }
+  #path .empty { font-size: .9rem; color: #98a2b3; font-style: italic; }
+  .arrow {
+    display: inline-block;
+    padding: 2px 8px;
+    border-radius: 6px;
+    background: #eef1f5;
+    border: 1px solid #d8dee7;
+  }
+  .arrow.active {                 /* highlighted while being executed */
+    background: #1d4ed8;
+    color: #fff;
+    border-color: #1d4ed8;
+  }
+  #moves { font-size: .85rem; color: #475467; margin-top: 6px; }
+
+  /* ---- Controls ---- */
+  .controls { display: flex; flex-direction: column; gap: 10px; align-items: center; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; }
+  button {
+    font: inherit;
+    padding: 9px 14px;
+    border-radius: 8px;
+    border: 1px solid #c4ccd8;
+    background: #fff;
+    color: #1f2430;
+    cursor: pointer;
+    transition: background .12s, transform .05s;
+  }
+  button:hover:not(:disabled) { background: #f0f4fa; }
+  button:active:not(:disabled) { transform: scale(.97); }
+  button:disabled { opacity: .45; cursor: not-allowed; }
+  .dirbtn { font-size: 1.15rem; min-width: 52px; }
+  #run  { background: #1d4ed8; color: #fff; border-color: #1d4ed8; font-weight: 600; }
+  #run:hover:not(:disabled) { background: #173db2; }
+  #new  { background: #0f766e; color: #fff; border-color: #0f766e; font-weight: 600; }
+  #new:hover:not(:disabled) { background: #0c635c; }
+
+  /* ---- Messages & result ---- */
+  #message { min-height: 22px; font-size: .95rem; font-weight: 700; color: #b45309; margin-top: 12px; }
+  #result { min-height: 24px; font-size: 1rem; font-weight: 700; margin-top: 6px; }
+  #result.success { color: #15803d; }
+  #result.failed  { color: #b91c1c; }
+</style>
+</head>
+<body>
+  <div class="card">
+    <h1>💎 Treasure Hunt</h1>
+    <div class="subtitle">Plan a path of moves, then run it. Land on the treasure after your LAST move to win!</div>
+    <div class="phase" id="phase">PHASE: PLANNING</div>
+
+    <!-- The 4x4 board (player + treasure only; never the planned path) -->
+    <div id="board" aria-label="game board"></div>
+
+    <!-- Separate block showing the planned path as arrows -->
+    <div class="pathbox">
+      <div class="label">Your path</div>
+      <div id="path"></div>
+      <div id="moves">Moves: 0</div>
+    </div>
+
+    <div class="controls">
+      <!-- Direction buttons (arrow keys do the same during planning) -->
+      <div class="row">
+        <button class="dirbtn" id="up"    title="Up">↑</button>
+      </div>
+      <div class="row">
+        <button class="dirbtn" id="left"  title="Left">←</button>
+        <button class="dirbtn" id="down"  title="Down">↓</button>
+        <button class="dirbtn" id="right" title="Right">→</button>
+      </div>
+      <div class="row">
+        <button id="undo">Undo last move</button>
+        <button id="clear">Clear path</button>
+      </div>
+      <div class="row">
+        <button id="run">▶ Run</button>
+        <button id="new">New game</button>
+      </div>
+    </div>
+
+    <div id="message"></div>
+    <div id="result"></div>
+  </div>
+
+<script>
+"use strict";
+
+/* ============================================================
+   CONSTANTS & STATE
+   ============================================================ */
+const SIZE = 4;                 // 4x4 board (requirement 1)
+const START = { row: 0, col: 0 }; // top-left cell = row 1, col 1 (1-based)
+
+// Direction deltas + the arrow symbol shown in the "Your path" block
+const DIRS = {
+  up:    { dr: -1, dc:  0, arrow: "↑" },
+  down:  { dr:  1, dc:  0, arrow: "↓" },
+  left:  { dr:  0, dc: -1, arrow: "←" },
+  right: { dr:  0, dc:  1, arrow: "→" },
+};
+
+let player   = { ...START }; // current player cell (0-based internally)
+let treasure = { row: 0, col: 0 };
+let path     = [];           // planned moves, e.g. ["right","right","down"]
+let phase    = "planning";   // "planning" | "running" | "finished"
+let touchedTreasure = false; // did the player stand on the treasure during the run?
+
+/* ---- DOM references ---- */
+const boardEl   = document.getElementById("board");
+const pathEl    = document.getElementById("path");
+const movesEl   = document.getElementById("moves");
+const phaseEl   = document.getElementById("phase");
+const messageEl = document.getElementById("message");
+const resultEl  = document.getElementById("result");
+const dirButtons = ["up","down","left","right"].map(id => document.getElementById(id));
+const undoBtn  = document.getElementById("undo");
+const clearBtn = document.getElementById("clear");
+const runBtn   = document.getElementById("run");
+const newBtn   = document.getElementById("new");
+
+const sleep = (ms) => new Promise(res => setTimeout(res, ms));
+
+/* ============================================================
+   SETUP / NEW GAME  (requirement 16)
+   ============================================================ */
+function placeTreasure() {
+  // Random cell, never the start cell (requirement 2)
+  let r, c;
+  do {
+    r = Math.floor(Math.random() * SIZE);
+    c = Math.floor(Math.random() * SIZE);
+  } while (r === START.row && c === START.col);
+  treasure = { row: r, col: c };
+}
+
+function newGame() {
+  placeTreasure();
+  player = { ...START };
+  path = [];
+  phase = "planning";
+  touchedTreasure = false;
+  messageEl.textContent = "";
+  resultEl.textContent = "";
+  resultEl.className = "";
+  renderAll();
+  updateButtons();
+}
+
+/* ============================================================
+   RENDERING
+   ============================================================ */
+function renderBoard() {
+  // Only the player and the treasure are drawn on the board — never the path
+  // (requirements 2 and 5).
+  boardEl.innerHTML = "";
+  for (let r = 0; r < SIZE; r++) {
+    for (let c = 0; c < SIZE; c++) {
+      const cell = document.createElement("div");
+      cell.className = "cell";
+      if (r === player.row && c === player.col) {
+        cell.textContent = "🧍";            // player emoji (requirement 17)
+      } else if (r === treasure.row && c === treasure.col) {
+        cell.textContent = "💎";            // treasure emoji (requirement 17)
+      }
+      boardEl.appendChild(cell);
+    }
+  }
+}
+
+function renderPath() {
+  // "Your path" block: a row of arrow symbols in order (requirement 6)
+  pathEl.innerHTML = "";
+  if (path.length === 0) {
+    const empty = document.createElement("span");
+    empty.className = "empty";
+    empty.textContent = "(no moves yet)";
+    pathEl.appendChild(empty);
+    return;
+  }
+  path.forEach((dir, i) => {
+    const span = document.createElement("span");
+    span.className = "arrow";
+    span.id = "arrow-" + i;      // id used to highlight the active step
+    span.textContent = DIRS[dir].arrow;
+    pathEl.appendChild(span);
+  });
+}
+
+function renderMoves() {
+  movesEl.textContent = "Moves: " + path.length; // requirement 8
+}
+
+function renderPhase() {
+  const label = phase === "planning" ? "PLANNING"
+              : phase === "running"  ? "RUNNING"
+              : "FINISHED";
+  phaseEl.textContent = "PHASE: " + label;
+}
+
+function renderAll() {
+  renderBoard();
+  renderPath();
+  renderMoves();
+  renderPhase();
+}
+
+/* ============================================================
+   PLANNING PHASE  (requirements 4-8)
+   ============================================================ */
+function addMove(dir) {
+  if (phase !== "planning") return;   // only during planning
+  path.push(dir);
+  renderPath();
+  renderMoves();
+}
+
+function undoMove() {
+  if (phase !== "planning") return;
+  path.pop();                          // remove the last arrow (requirement 7)
+  renderPath();
+  renderMoves();
+}
+
+function clearPath() {
+  if (phase !== "planning") return;
+  path = [];                           // remove all arrows (requirement 7)
+  renderPath();
+  renderMoves();
+}
+
+/* ============================================================
+   RUN PHASE  (requirements 9-12)
+   ============================================================ */
+async function runPath() {
+  if (phase !== "planning") return;
+
+  // Empty path is an immediate loss (requirements 13 & 15)
+  if (path.length === 0) {
+    phase = "finished";
+    updateButtons();
+    showResult(false, "empty");
+    return;
+  }
+
+  phase = "running";
+  updateButtons();                 // disables planning + Run buttons (requirement 11)
+  touchedTreasure = false;
+  player = { ...START };           // the run always starts from the top-left cell
+  messageEl.textContent = "";
+  resultEl.textContent = "";
+  renderBoard();
+
+  // Step through the path one move at a time, ~400 ms per step (requirement 9)
+  for (let i = 0; i < path.length; i++) {
+    highlightArrow(i);              // highlight the arrow being executed (requirement 10)
+    const bumped = executeMove(path[i]);
+    messageEl.textContent = bumped ? "Bump!" : ""; // short bump message (requirement 12)
+    await sleep(400);
+    unhighlightArrow(i);
+  }
+
+  phase = "finished";
+  updateButtons();
+  finishRun();
+}
+
+// Apply one move. Returns true if the move left the board (a "bump").
+function executeMove(dirName) {
+  const dir = DIRS[dirName];
+  const nr = player.row + dir.dr;
+  const nc = player.col + dir.dc;
+
+  if (nr < 0 || nr >= SIZE || nc < 0 || nc >= SIZE) {
+    return true;                    // bump: player stays in place, run continues
+  }
+  player = { row: nr, col: nc };
+  renderBoard();
+  if (player.row === treasure.row && player.col === treasure.col) {
+    touchedTreasure = true;         // remember that we stood on the treasure
+  }
+  return false;
+}
+
+function highlightArrow(i) {
+  const el = document.getElementById("arrow-" + i);
+  if (el) el.classList.add("active");
+}
+function unhighlightArrow(i) {
+  const el = document.getElementById("arrow-" + i);
+  if (el) el.classList.remove("active");
+}
+
+/* ============================================================
+   RESULT  (requirements 13-15)
+   ============================================================ */
+function finishRun() {
+  const onTreasure = player.row === treasure.row && player.col === treasure.col;
+  if (onTreasure) {
+    showResult(true, null);                    // ended on the treasure -> win
+  } else if (touchedTreasure) {
+    showResult(false, "passed");               // stood on it earlier, ended elsewhere
+  } else {
+    showResult(false, "wrong");                // never touched it, ended elsewhere
+  }
+}
+
+// reason: null (success) | "empty" | "passed" | "wrong"
+// All position numbers are 1-based (requirement 15).
+function showResult(success, reason) {
+  messageEl.textContent = "";                 // clear any leftover "Bump!"
+  const fr = player.row + 1, fc = player.col + 1;     // final position (1-based)
+  const tr = treasure.row + 1, tc = treasure.col + 1; // treasure (1-based)
+
+  let text;
+  if (success) {
+    text = `Success! You ended on the treasure at row ${fr}, column ${fc}.`;
+    resultEl.className = "success";
+  } else if (reason === "empty") {
+    text = `Failed — empty path. You stayed at row ${fr}, column ${fc}. The treasure was at row ${tr}, column ${tc}.`;
+    resultEl.className = "failed";
+  } else if (reason === "passed") {
+    text = `Failed — passed the treasure too early but did not end on it. You ended at row ${fr}, column ${fc}. The treasure was at row ${tr}, column ${tc}.`;
+    resultEl.className = "failed";
+  } else {
+    text = `Failed — ended on the wrong cell (row ${fr}, column ${fc}). The treasure was at row ${tr}, column ${tc}.`;
+    resultEl.className = "failed";
+  }
+  resultEl.textContent = text;
+}
+
+/* ============================================================
+   BUTTON STATE  (requirement 11)
+   ============================================================ */
+function updateButtons() {
+  const planningOff = phase !== "planning";
+  dirButtons.forEach(b => b.disabled = planningOff); // direction buttons
+  undoBtn.disabled  = planningOff;
+  clearBtn.disabled = planningOff;
+  runBtn.disabled   = phase !== "planning";          // Run only during planning
+  newBtn.disabled   = phase === "running";           // don't interrupt the animation
+  renderPhase();
+}
+
+/* ============================================================
+   EVENTS
+   ============================================================ */
+document.getElementById("up").addEventListener("click",    () => addMove("up"));
+document.getElementById("down").addEventListener("click",  () => addMove("down"));
+document.getElementById("left").addEventListener("click",  () => addMove("left"));
+document.getElementById("right").addEventListener("click", () => addMove("right"));
+undoBtn.addEventListener("click", undoMove);
+clearBtn.addEventListener("click", clearPath);
+runBtn.addEventListener("click", runPath);
+newBtn.addEventListener("click", newGame);
+
+// Arrow keys mirror the direction buttons during planning (requirement 4)
+document.addEventListener("keydown", (e) => {
+  if (phase !== "planning") return;
+  const map = { ArrowUp: "up", ArrowDown: "down", ArrowLeft: "left", ArrowRight: "right" };
+  if (map[e.key]) {
+    e.preventDefault();      // stop the page from scrolling
+    addMove(map[e.key]);
+  }
+});
+
+/* ---- Boot the game ---- */
+newGame();
+</script>
+</body>
+</html>
