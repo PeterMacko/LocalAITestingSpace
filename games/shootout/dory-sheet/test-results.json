@@ -1,0 +1,112 @@
+[
+ [
+  "00 window.sheet API present",
+  true,
+  "True"
+ ],
+ [
+  "01 literals",
+  true,
+  "ok"
+ ],
+ [
+  "02 precedence + unary",
+  false,
+  "set=ok wrong(got,exp)={'A1': ('0', '14'), 'A2': ('0', '20'), 'A3': ('0', '3'), 'A4': ('0', '-6'), 'A5': ('0', '1'), 'A6': ('0', '-6')}"
+ ],
+ [
+  "03 references, case-insensitive",
+  false,
+  "set=ok wrong(got,exp)={'B1': ('#ERROR!', '10'), 'b1': ('#ERROR!', '10'), 'C1': ('#ERROR!', '15')}"
+ ],
+ [
+  "04 number display",
+  false,
+  "set=ok wrong(got,exp)={'A1': ('0', '0.3333333333'), 'A2': ('0', '0.3'), 'A3': ('0', '3.5'), 'A4': ('0', '5')}"
+ ],
+ [
+  "05 SUM range ignores text/empty, any corner order",
+  false,
+  "set=ok wrong(got,exp)={'C1': ('#ERROR!', '3'), 'C2': ('#ERROR!', '3'), 'C3': ('#ERROR!', '7')}"
+ ],
+ [
+  "06 AVG",
+  false,
+  "set=ok wrong(got,exp)={'B1': ('#ERROR!', '3'), 'B2': ('#ERROR!', '#DIV/0!'), 'B3': ('#ERROR!', '4')}"
+ ],
+ [
+  "07 MIN / MAX",
+  false,
+  "set=ok wrong(got,exp)={'B1': ('#ERROR!', '-1'), 'B2': ('#ERROR!', '10'), 'B3': ('#ERROR!', '0'), 'B4': ('#ERROR!', '3')}"
+ ],
+ [
+  "08 nested functions in arithmetic",
+  false,
+  "set=ok wrong(got,exp)={'B1': ('#ERROR!', '35'), 'B2': ('#ERROR!', '3')}"
+ ],
+ [
+  "09 empty cell = 0 in arithmetic",
+  false,
+  "set=ok wrong(got,exp)={'B1': ('#ERROR!', '1'), 'B2': ('#ERROR!', '0')}"
+ ],
+ [
+  "10 text in arithmetic -> #VALUE!",
+  false,
+  "set=ok wrong(got,exp)={'B1': ('#ERROR!', '#VALUE!'), 'B2': ('#ERROR!', '1')}"
+ ],
+ [
+  "11 division by zero",
+  false,
+  "set=ok wrong(got,exp)={'B1': ('0', '#DIV/0!'), 'B2': ('#ERROR!', '#DIV/0!'), 'B3': ('#ERROR!', '#DIV/0!')}"
+ ],
+ [
+  "12 syntax / out-of-grid -> #ERROR!",
+  true,
+  "ok"
+ ],
+ [
+  "13 error propagation + first error wins",
+  false,
+  "set=ok wrong(got,exp)={'B1': ('#ERROR!', '#DIV/0!'), 'B2': ('#ERROR!', '#DIV/0!'), 'B3': ('#ERROR!', '#DIV/0!')}"
+ ],
+ [
+  "14 direct cycle",
+  false,
+  "set=ok wrong(got,exp)={'A1': ('#ERROR!', '#CYCLE!'), 'B1': ('#ERROR!', '#CYCLE!')}"
+ ],
+ [
+  "15 indirect cycle + dependents",
+  false,
+  "set=ok wrong(got,exp)={'A1': ('#ERROR!', '#CYCLE!'), 'B1': ('#ERROR!', '#CYCLE!'), 'C1': ('#ERROR!', '#CYCLE!'), 'D1': ('#ERROR!', '#CYCLE!')}"
+ ],
+ [
+  "16 cycle through a range",
+  false,
+  "set=ok wrong(got,exp)={'A1': ('#ERROR!', '#CYCLE!'), 'A3': ('#ERROR!', '#CYCLE!')}"
+ ],
+ [
+  "17 dependents recompute; removing a cycle recovers",
+  false,
+  "chain=['#ERROR!'] after-break=['#ERROR!', '#ERROR!', '7', '#ERROR!']"
+ ],
+ [
+  "18 raw() returns raw content",
+  true,
+  "=A1*3|=A1*3"
+ ],
+ [
+  "19 saved in localStorage 'sheet-v1', restored after reload",
+  false,
+  "B1=[''] raw= key=True"
+ ],
+ [
+  "20 grid 8x12 cells with headers",
+  false,
+  "{'perm_inputs': 0, 'cells': 12, 'hdr': True}"
+ ],
+ [
+  "21 UI edit: raw while editing, value after Enter",
+  false,
+  "{'before': '2', 'err': 'no editor after click'}"
+ ]
+]

@@ -1,0 +1,296 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Expense Tracker</title>
+<style>
+  :root { --bg:#f5f6f8; --card:#fff; --text:#222; --muted:#666; --accent:#2f6fde; --danger:#d33; --border:#dde1e7; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: system-ui, sans-serif; background:var(--bg); color:var(--text); }
+  main { max-width: 860px; margin: 24px auto; padding: 0 16px; }
+  h1 { margin: 0 0 16px; }
+  section { background:var(--card); border:1px solid var(--border); border-radius:10px; padding:14px 16px; margin-bottom:16px; }
+  form, #filters { display:flex; flex-wrap:wrap; gap:10px; align-items:flex-end; }
+  label { display:flex; flex-direction:column; font-size:13px; color:var(--muted); gap:4px; }
+  input, select, button { font: inherit; padding:6px 8px; border:1px solid var(--border); border-radius:6px; }
+  button { background:var(--accent); color:#fff; border:none; cursor:pointer; }
+  button.secondary { background:#888; }
+  button.link { background:none; color:var(--accent); padding:2px 6px; }
+  button.link.danger { color:var(--danger); }
+  .error { color:var(--danger); min-height:1em; margin:8px 0 0; font-size:14px; }
+  table { width:100%; border-collapse:collapse; background:var(--card); border:1px solid var(--border); border-radius:10px; overflow:hidden; margin-bottom:16px; }
+  th, td { padding:8px 10px; border-bottom:1px solid var(--border); text-align:left; }
+  td.num, th.num { text-align:right; font-variant-numeric: tabular-nums; }
+  tfoot td { font-weight:bold; }
+  #cat-summary { list-style:none; padding:0; margin:0; }
+  #cat-summary li { display:flex; justify-content:space-between; padding:4px 0; border-bottom:1px dashed var(--border); }
+  .empty { color:var(--muted); text-align:center; }
+  .over-budget { color:var(--danger); }
+</style>
+</head>
+<body>
+<main>
+  <h1>Expense Tracker</h1>
+
+  <!-- Add / edit form -->
+  <section id="form-section">
+    <form id="expense-form">
+      <input type="hidden" id="edit-id">
+      <label>Date <input type="date" id="f-date" required></label>
+      <label>Description <input type="text" id="f-desc" required></label>
+      <label>Category <select id="f-cat"></select></label>
+      <label>Amount (€) <input type="number" id="f-amount" step="0.01" min="0.01" required></label>
+      <button type="submit" id="save-btn">Add</button>
+      <button type="button" id="cancel-edit" class="secondary" hidden>Cancel</button>
+    </form>
+    <p id="form-error" class="error"></p>
+  </section>
+
+  <!-- Filters and export -->
+  <section id="filters">
+    <label>Month <input type="month" id="filter-month"></label>
+    <label>Category
+      <select id="filter-cat"><option value="">All</option></select>
+    </label>
+    <button type="button" id="clear-filters" class="secondary">Clear filters</button>
+    <button type="button" id="export-csv">Export CSV</button>
+  </section>
+
+  <!-- Expense list -->
+  <table id="expense-table">
+    <thead><tr><th>Date</th><th>Description</th><th>Category</th><th class="num">Amount</th><th></th></tr></thead>
+    <tbody></tbody>
+    <tfoot><tr><td colspan="3">Total</td><td class="num" id="total">0.00 €</td><td></td></tr></tfoot>
+  </table>
+
+  <!-- Per-category summary of the visible expenses -->
+  <section id="summary">
+    <h2>By category</h2>
+    <ul id="cat-summary"></ul>
+  </section>
+</main>
+
+<script>
+// ---------- State ----------
+const CATEGORIES = ["Food", "Transport", "Housing", "Fun", "Other"];
+const STORAGE_KEY = "expenses-v1";
+const BUDGETS_KEY = "budgets-v1";
+
+let expenses = load();                       // [{id, date:"YYYY-MM-DD", desc, cat, amount:Number}]
+let nextId = expenses.reduce((m, e) => Math.max(m, e.id), 0) + 1;
+let budgets = loadBudgets();                 // { [cat]: amount }  (stored in "budgets-v1")
+
+const $ = (id) => document.getElementById(id);
+
+function load() {
+  try { return JSON.parse(localStorage.getItem(STORAGE_KEY)) || []; }
+  catch { return []; }
+}
+function save() {
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(expenses));
+}
+
+function loadBudgets() {
+  try { return JSON.parse(localStorage.getItem(BUDGETS_KEY)) || {}; }
+  catch { return {}; }
+}
+function saveBudgets() {
+  localStorage.setItem(BUDGETS_KEY, JSON.stringify(budgets));
+}
+
+// ---------- Helpers ----------
+function formatMoney(n) {
+  return Number(n).toFixed(2) + " €";
+}
+
+// Expense month as "YYYY-MM" (the same format as <input type="month">)
+function monthOf(expense) {
+  const d = new Date(expense.date);
+  return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0");
+}
+
+// The expenses that match the current filters, newest first
+function visibleExpenses() {
+  const month = $("filter-month").value;
+  const cat = $("filter-cat").value;
+  return expenses
+    .filter(e => !month || monthOf(e) === month)
+    .filter(e => !cat || e.cat === cat)
+    .sort((a, b) => b.date.localeCompare(a.date) || b.id - a.id);
+}
+
+// ---------- Rendering ----------
+function render() {
+  const list = visibleExpenses();
+  const tbody = document.querySelector("#expense-table tbody");
+  tbody.innerHTML = "";
+
+  if (list.length === 0) {
+    tbody.innerHTML = '<tr><td colspan="5" class="empty">No expenses</td></tr>';
+  }
+
+  for (const e of list) {
+    const tr = document.createElement("tr");
+    tr.dataset.id = e.id;
+    tr.innerHTML = `
+      <td>${e.date}</td>
+      <td></td>
+      <td>${e.cat}</td>
+      <td class="num">${formatMoney(e.amount)}</td>
+      <td>
+        <button class="link edit-btn" data-id="${e.id}">Edit</button>
+        <button class="link danger delete-btn" data-id="${e.id}">Delete</button>
+      </td>`;
+    tr.children[1].textContent = e.desc;      // user text: never as HTML
+    tbody.appendChild(tr);
+  }
+
+  const total = list.reduce((sum, e) => sum + e.amount, 0);
+  $("total").textContent = formatMoney(total);
+
+  renderSummary(list);
+}
+
+function renderSummary(list) {
+  const ul = $( "cat-summary" );
+  const month = $( "filter-month" ).value;
+  ul.innerHTML = "";
+  if (!month) {
+    ul.innerHTML = "Select a month to compare with budgets";
+    return;
+  }
+  for (const cat of CATEGORIES) {
+    const li = document.createElement( "li" );
+    li.dataset.cat = cat;
+    const spent = list.filter(e => e.cat === cat).reduce((s, e) => s + e.amount, 0);
+    const budget = budgets[cat];
+    if (budget !== undefined && budget !== 0) {
+      if (spent > budget) {
+        li.classList.add("over-budget");
+      } else {
+        li.classList.remove("over-budget");
+      }
+      li.innerHTML = `<span>${cat}</span><span class="spent">${formatMoney(spent)} / ${formatMoney(budget)}</span>`;
+    } else {
+      li.classList.remove("over-budget");
+      li.innerHTML = `<span>${cat}</span><span class="spent">${formatMoney(spent)}</span>`;
+    }
+    const budgetInput = document.createElement( "input" );
+    budgetInput.type = "number";
+    budgetInput.classList.add("budget-input");
+    budgetInput.dataset.cat = cat;
+    budgetInput.value = (budget !== undefined && budget !== 0) ? formatMoney(budget) : "";
+    li.appendChild(budgetInput);
+    ul.appendChild(li);
+  }
+}
+
+// ---------- Form: add and edit ----------
+function resetForm() {
+  $("expense-form").reset();
+  $("edit-id").value = "";
+  $("f-date").value = new Date().toISOString().slice(0, 10);
+  $("save-btn").textContent = "Add";
+  $("cancel-edit").hidden = true;
+  $("form-error").textContent = "";
+}
+
+function startEdit(id) {
+  const e = expenses.find(x => x.id === id);
+  if (!e) return;
+  $("edit-id").value = e.id;
+  $("f-date").value = e.date;
+  $("f-desc").value = e.desc;
+  $("f-cat").value = e.cat;
+  $("f-amount").value = e.amount;
+  $("save-btn").textContent = "Save";
+  $("cancel-edit").hidden = false;
+}
+
+$("expense-form").addEventListener("submit", (ev) => {
+  ev.preventDefault();
+  const date = $("f-date").value;
+  const desc = $("f-desc").value.trim();
+  const cat = $("f-cat").value;
+  const amount = parseFloat($("f-amount").value);
+
+  if (!date || !desc || !(amount > 0)) {
+    $("form-error").textContent = "Please fill in date, description and a positive amount.";
+    return;
+  }
+
+  const editId = $("edit-id").value || null;
+  const i = expenses.findIndex(e => e.id === Number(editId));
+  if (i >= 0) {
+    expenses[i] = { ...expenses[i], date, desc, cat, amount };
+  } else {
+    expenses.push({ id: nextId++, date, desc, cat, amount });
+  }
+  save();
+  resetForm();
+  render();
+});
+
+$("cancel-edit").addEventListener("click", resetForm);
+
+// ---------- Table actions (event delegation) ----------
+document.querySelector("#expense-table tbody").addEventListener("click", (ev) => {
+  const btn = ev.target.closest("button");
+  if (!btn) return;
+  const id = Number(btn.dataset.id);
+  if (btn.classList.contains("delete-btn")) {
+    const index = expenses.findIndex(e => e.id === Number(btn.dataset.id));
+    if (index >= 0) {
+      expenses.splice(index, 1);
+      save();
+      render();
+    }
+  } else if (btn.classList.contains("edit-btn")) {
+    startEdit(id);
+  }
+});
+
+// ---------- Filters ----------
+$("filter-month").addEventListener("change", render);
+$("filter-cat").addEventListener("change", render);
+$("clear-filters").addEventListener("click", () => {
+  $("filter-month").value = "";
+  $("filter-cat").value = "";
+  render();
+});
+
+// ---------- CSV export ---------->
+// CSV of the visible expenses (header + one line per expense), with standard CSV quoting
+function csvField(v) {
+  if (typeof v === "string" && (v.includes(",") || v.includes("\"") || v.includes("\n"))) {
+    return `"${v.replace(/"/g, '"\"')}"`;
+  }
+  return String(v);
+}
+
+function buildCSV() {
+  const rows = [["Date", "Description", "Category", "Amount"]];
+  for (const e of visibleExpenses()) rows.push([e.date, csvField(e.desc), e.cat, e.amount.toFixed(2)]);
+  return rows.map(r => r.map(csvField).join(",")).join("\n");
+}
+
+$("export-csv").addEventListener("click", () => {
+  const blob = new Blob([buildCSV()], { type: "text/csv" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = "expenses.csv";
+  a.click();
+  URL.revokeObjectURL(a.href);
+});
+
+// ---------- Init ----------
+for (const cat of CATEGORIES) {
+  $("f-cat").add(new Option(cat, cat));
+  $("filter-cat").add(new Option(cat, cat));
+}
+resetForm();
+render();
+</script>
+</body>
+</html>

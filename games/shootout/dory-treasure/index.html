@@ -1,0 +1,329 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Treasure Hunt</title>
+  <style>
+    body {
+      margin: 0;
+      font-family: Arial, sans-serif;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      height: 100vh;
+      background: #f5f5f5;
+    }
+    .game {
+      width: 320px;
+      background: #fff;
+      padding: 18px;
+      border-radius: 8px;
+      box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+    }
+    h2 { margin-top: 0; }
+    #board {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 6px;
+      margin-bottom: 10px;
+    }
+    .cell {
+      width: 45px;
+      height: 45px;
+      border: 1px solid #ccc;
+      background: #eee;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 26px;
+      color: #333;
+    }
+    .cell.player {
+      background: #e0f7e0;
+      border-color: #2e7d32;
+    }
+    .cell.treasure {
+      background: #fff8e1;
+      border-color: #f5a623;
+    }
+    #path-block {
+      margin-top: 10px;
+      padding: 10px;
+      border: 1px solid #ccc;
+      border-radius: 4px;
+      background: #fafafa;
+    }
+    #path-title {
+      font-weight: bold;
+      margin-bottom: 4px;
+    }
+    .arrow {
+      display: inline-block;
+      width: 20px;
+      height: 20px;
+      border-radius: 3px;
+      margin: 0 2px;
+      text-align: center;
+      line-height: 20px;
+    }
+    .arrow.active {
+      background: #fff3cd;
+      border: 2px solid #bf9400;
+      box-shadow: 0 0 6px #b58900;
+    }
+    #path-moves {
+      text-align: center;
+      font-family: monospace;
+      margin: 3px 0;
+      font-size: 1.2rem;
+    }
+    .btns {
+      display: flex;
+      gap: 6px;
+      margin-top: 12px;
+    }
+    button {
+      padding: 6px 10px;
+      font-size: 14px;
+      cursor: pointer;
+    }
+    button:disabled {
+      opacity: 0.5;
+      cursor: default;
+    }
+    #status {
+      margin-top: 10px;
+      font-size: 14px;
+      height: 20px;
+    }
+  </style>
+</head>
+<body>
+  <div class="game">
+    <h2>🗺️ Treasure Hunt</h2>
+    <div id="board"></div>
+    <div id="path-block">
+      <div id="path-title">Your path</div>
+      <div id="path-display"></div>
+      <div id="path-moves"></div>
+    </div>
+    <div class="btns">
+      <button id="btn-up">Up</button>
+      <button id="btn-down">Down</button>
+      <button id="btn-left">Left</button>
+      <button id="btn-right">Right</button>
+      <button id="btn-undo">Undo last move</button>
+      <button id="btn-clear">Clear path</button>
+      <button id="btn-run">Run</button>
+      <button id="btn-new">New game</button>
+    </div>
+    <div id="status"></div>
+  </div>
+
+  <script>
+    (function () {
+      /* ===== Constants ===== */
+      const ROWS = 4;
+      const COLS = 4;
+
+      /* ===== State ===== */
+      let player = { r: 0, c: 0 };   /* 0-based position of the player */
+      let treasure = { r: 0, c: 0 }; /* 0-based position of the treasure */
+      let path = [];                  /* planned moves, each {dr, dc, ar} */
+      let isRunning = false;
+      let pathSpans = [];             /* DOM span per planned move (for highlighting) */
+      let statusMsgs = [];            /* bump messages shown during a run */
+
+      /* ===== DOM references ===== */
+      const boardEl = document.getElementById('board');
+      const pathTitleEl = document.getElementById('path-title');
+      const pathDisplayEl = document.getElementById('path-display');
+      const movesEl = document.getElementById('path-moves');
+      const statusEl = document.getElementById('status');
+      const btnUp = document.getElementById('btn-up');
+      const btnDown = document.getElementById('btn-down');
+      const btnLeft = document.getElementById('btn-left');
+      const btnRight = document.getElementById('btn-right');
+      const btnUndo = document.getElementById('btn-undo');
+      const btnClear = document.getElementById('btn-clear');
+      const btnRun = document.getElementById('btn-run');
+      const btnNew = document.getElementById('btn-new');
+      const buttons = [btnUp, btnDown, btnLeft, btnRight, btnUndo, btnClear, btnRun, btnNew];
+
+      /* ===== Directions: Up, Down, Left, Right ===== */
+      const DIRS = {
+        up:  { dr: -1, dc: 0, ar: '↑' },
+        down: { dr:  1, dc: 0, ar: '↓' },
+        left: { dr:  0, dc: -1, ar: '←' },
+        right: { dr:  0, dc: 1, ar: '→' }
+      };
+
+      /* ===== Rendering ===== */
+      function renderBoard() {
+        boardEl.innerHTML = '';
+        for (let r = 0; r < ROWS; r++) {
+          for (let c = 0; c < COLS; c++) {
+            const cell = document.createElement('div');
+            cell.className = 'cell';
+            if (player.r === r && player.c === c) {
+              cell.classList.add('player');
+              cell.textContent = '🧍';
+            } else if (treasure.r === r && treasure.c === c) {
+              cell.classList.add('treasure');
+              cell.textContent = '💎';
+            }
+            boardEl.appendChild(cell);
+          }
+        }
+      }
+
+      function renderPath() {
+        pathDisplayEl.innerHTML = '';
+        pathSpans = [];
+        for (let i = 0; i < path.length; i++) {
+          const s = document.createElement('span');
+          s.className = 'arrow';
+          s.textContent = path[i].ar;
+          pathDisplayEl.appendChild(s);
+          pathSpans.push(s);
+        }
+        if (path.length === 0) {
+          movesEl.textContent = '(no moves yet)';
+        } else {
+          movesEl.textContent = 'Moves: ' + path.length;
+        }
+      }
+
+      function showStatus(text) {
+        statusEl.textContent = text;
+      }
+
+      /* ===== Controls ===== */
+      function enableUI() {
+        for (const b of buttons) b.disabled = false;
+      }
+      function disableUI() {
+        for (const b of buttons) b.disabled = true;
+      }
+
+      function addMove(dir) {
+        if (isRunning) return;
+        path.push(dir);
+        renderPath();
+      }
+
+      function undoMove() {
+        if (path.length === 0) return;
+        path.pop();
+        renderPath();
+      }
+
+      function clearPath() {
+        path = [];
+        renderPath();
+      }
+
+      /* ===== Run ===== */
+      async function sleep(ms) {
+        return new Promise(resolve => setTimeout(resolve, ms));
+      }
+
+      async function run() {
+        if (path.length === 0) {
+          showStatus('Failed: empty path. You ended on (1, 1).');
+          isRunning = false;
+          enableUI();
+          return;
+        }
+
+        isRunning = true;
+        disableUI();
+
+        let steppedOnTreasure = false;
+
+        for (let i = 0; i < path.length; i++) {
+          const dir = path[i];
+          // highlight the arrow that is currently being executed
+          for (const s of pathSpans) {
+            s.classList.remove('active');
+          }
+          pathSpans[i].classList.add('active');
+
+          const nr = player.r + dir.dr;
+          const nc = player.c + dir.dc;
+
+          if (nr < 0 || nr >= ROWS || nc < 0 || nc >= COLS) {
+            /* a move leaving the board = bump: player stays in place */
+            statusMsgs.push('Bump!');
+            showStatus(statusMsgs.join('\n'));
+          } else {
+            player.r = nr;
+            player.c = nc;
+            renderBoard();
+            if (treasure.r === nr && treasure.c === nc) {
+              steppedOnTreasure = true;
+            }
+          }
+
+          await sleep(400);
+        }
+
+        isRunning = false;
+        enableUI();
+
+        /* ===== Result ===== */
+        if (player.r === treasure.r && player.c === treasure.c) {
+          showStatus('Success! You finished on the treasure at (' +
+                     (treasure.r + 1) + ', ' + (treasure.c + 1) + ').');
+        } else if (steppedOnTreasure) {
+          showStatus('Failed: passed the treasure too early but did not end on it. ' +
+                     'You ended on (' + (player.r + 1) + ', ' + (player.c + 1) + ').');
+        } else {
+          showStatus('Failed: ended on the wrong cell (' +
+                     (player.r + 1) + ', ' + (player.c + 1) + ').');
+        }
+      }
+
+      /* ===== New game ===== */
+      function newGame() {
+        let again = true;
+        while (again) {
+          const r = Math.floor(Math.random() * ROWS);
+          const c = Math.floor(Math.random() * COLS);
+          treasure = { r: r, c: c };
+          again = (r === 0 && c === 0);
+        }
+        path = [];
+        player = { r: 0, c: 0 };
+        renderBoard();
+        renderPath();
+        showStatus('');
+      }
+
+      /* ===== Event listeners ===== */
+      btnUp.addEventListener('click', () => addMove(DIRS.up));
+      btnDown.addEventListener('click', () => addMove(DIRS.down));
+      btnLeft.addEventListener('click', () => addMove(DIRS.left));
+      btnRight.addEventListener('click', () => addMove(DIRS.right));
+      btnUndo.addEventListener('click', undoMove);
+      btnClear.addEventListener('click', clearPath);
+      btnRun.addEventListener('click', run);
+      btnNew.addEventListener('click', newGame);
+
+      document.addEventListener('keydown', (e) => {
+        switch (e.key) {
+          case 'ArrowUp':  addMove(DIRS.up);  break;
+          case 'ArrowDown':addMove(DIRS.down); break;
+          case 'ArrowLeft': addMove(DIRS.left); break;
+          case 'ArrowRight': addMove(DIRS.right); break;
+        }
+      });
+
+      /* ===== Start ===== */
+      renderBoard();
+      renderPath();
+    })();
+  </script>
+</body>
+</html>

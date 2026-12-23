@@ -1,0 +1,87 @@
+[
+ [
+  "01 board 4x4, player starts r1c1",
+  true,
+  "cells=16 player=[0, 0]"
+ ],
+ [
+  "02 treasure random, visible, never on start",
+  true,
+  "bad=0 distinct=13"
+ ],
+ [
+  "03 two phases (planning then run)",
+  true,
+  "planning UI with Run button present"
+ ],
+ [
+  "04 buttons + arrow keys build the path",
+  true,
+  "buttons='\u2192 \u2193' after keys='\u2192 \u2193 \u2192 \u2193' (expect 2 arrows each, keys may double-fire=2)"
+ ],
+ [
+  "05 no movement and no path drawn during planning",
+  true,
+  "player=[0, 0] board_text_besides_emoji=''"
+ ],
+ [
+  "06 \"Your path\" block, arrows in order, \"(no moves yet)\"",
+  true,
+  "empty='(no moves yet)' arrows='\u2192 \u2192 \u2193 \u2193 \u2190'"
+ ],
+ [
+  "07 Undo last move / Clear path",
+  true,
+  "after undo='\u2192 \u2193' after clear='(no moves yet)'"
+ ],
+ [
+  "08 \"Moves: N\" counter",
+  true,
+  "moves=5"
+ ],
+ [
+  "09 Run animates step by step (~400 ms/step)",
+  false,
+  "EXC TypeError(\"'NoneType' object is not iterable\")"
+ ],
+ [
+  "10 current arrow highlighted during run",
+  false,
+  "EXC TypeError(\"'NoneType' object is not iterable\")"
+ ],
+ [
+  "11 planning buttons + Run disabled while running",
+  false,
+  "EXC TypeError(\"'NoneType' object is not iterable\")"
+ ],
+ [
+  "12 off-board move = Bump!, stays, run continues",
+  false,
+  "EXC TypeError(\"'NoneType' object is not iterable\")"
+ ],
+ [
+  "13 win when the last move ends on the treasure",
+  false,
+  "EXC TypeError(\"'NoneType' object is not subscriptable\")"
+ ],
+ [
+  "14 stepping on treasure early does not count",
+  false,
+  "EXC TypeError(\"'NoneType' object is not subscriptable\")"
+ ],
+ [
+  "15 result text: Success!/Failed + reasons, 1-based",
+  false,
+  "EXC TypeError(\"'NoneType' object is not iterable\")"
+ ],
+ [
+  "16 New game resets player/path, new treasure",
+  false,
+  "EXC TypeError(\"'NoneType' object is not iterable\")"
+ ],
+ [
+  "17 centered board, square cells, \ud83e\uddcd and \ud83d\udc8e",
+  false,
+  "{'center': 0.009615384615384616, 'sq': True, 'w': 47, 'h': 47}"
+ ]
+]

@@ -1,0 +1,456 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Mini Spreadsheet</title>
+<style>
+  body { font-family: "Trebuchet MS", "Segoe UI", Arial, sans-serif; margin: 1em 0; }
+  table { width: 100%; max-width: 640px; margin: 2em auto; border: 1px solid #666; }
+  tr { vertical-align: bottom; }
+  th, td { border: 1px solid #444; padding: 2px 3px; text-align: center; }
+  th { font-weight: bold; background: #eee; }
+  td.lbl { width: 24px; text-align: center; }
+  td.cell { min-width: 22px; height: 22px; }
+</style>
+</head>
+<body>
+<table id="sheet"></table>
+<script>
+/*
+ * Mini spreadsheet: 8 columns (A-H) x 12 rows (1-12) = 96 cells.
+ * Single self-contained file: HTML + CSS + vanilla JS, no external libraries.
+ *
+ * raws  : raw string typed in every cell.  Saved in localStorage under key "sheet-v1".
+ * displayed : currently displayed value per cell  (number, text, error string, or "").
+ *
+ * Ref: "A1".."H12" (uppercase). Internally a 0-based {r,c} pair (r 0..11, c 0..7).
+ */
+
+(function () {
+  const ROWS = 12;
+  const COLS = 8;
+
+  // ---------------------------------------------------------------------------
+  // Ref helpers
+  // ---------------------------------------------------------------------------
+  function keyFor(r, c) { /* "A1" .. "H12" for 0-based {r,c} */ return String.fromCharCode(65 + c) + (r + 1).toString(); }
+
+  function parseRef(ref) {
+    const u = String(ref).toUpperCase().trim();
+    const m = /^([A-H])(\d+)$/.exec(u);
+    if (!m) throw new RangeError("bad reference");
+    const col = m[1].charCodeAt(0) - 65; // 0..7
+    const row = parseInt(m[2], 10) - 1;    // 0..11
+    if (row < 0 || row >= ROWS) throw new RangeError("reference outside grid");
+    if (col < 0 || col >= COLS) throw new RangeError("reference outside grid");
+    return { r: row, c: col };
+  }
+
+  function isError(v) {
+    return typeof v === "string" && /^#/.test(v);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Number formatting
+  // ---------------------------------------------------------------------------
+  function fmtNum(n) {
+    if (n === 0) return "0";
+    let s = n.toFixed(10);                 // at most 10 decimals, rounded
+    if (s.includes(".")) {
+      s = s.replace(/0+$/, "");             // strip trailing zeros
+      if (s.endsWith(".")) s = s.slice(0, -1); // e.g. "14."  -> "14"
+    }
+    return s;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Raw-content detection
+  // ---------------------------------------------------------------------------
+  function isPlainNumber(s) {
+    return /^-?[0-9]+(\.[0-9]+)?$/.test(s);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Parsing (recursive descent) of a formula *after* the leading "="
+  // ---------------------------------------------------------------------------
+  let s, pos;
+
+  function parseExpr() {            // lowest precedence: + -
+    let n = parseTerm();
+    while (peek() === "+" || peek() === "-") {
+      const op = consume(peek());
+      n = { type: "BIN", op, left: n, right: parseTerm() };
+    }
+    return n;
+  }
+
+  function parseTerm() {            // higher precedence: * /
+    let n = parseFactor();
+    while (peek() === "*" || peek() === "/") {
+      const op = consume(peek());
+      n = { type: "BIN", op, left: n, right: parseFactor() };
+    }
+    return n;
+  }
+
+  function parseFactor() {
+    const c = peek();
+    if (c === "(") {
+      consume("(");
+      const e = parseExpr();
+      if (peek() !== ")") throw new RangeError("expected )");
+      consume(")");
+      return { type: "GROUP", expr: e };
+    }
+    if (c === "-") { consume("-"); return { type: "UN", op: "-", expr: parseFactor() }; }
+    if (c === "+") { consume("+"); return { type: "UN", op: "+", expr: parseFactor() }; }
+    if (c >= "0" && c <= "9") {
+      let parts = [];
+      while (/[0-9]/.test(peek())) { parts.push(consume(peek())); }
+      if (peek() === ".") {
+        consume(".");
+        let frac = [];
+        while (/[0-9]/.test(peek())) { frac.push(consume(peek())); }
+        if (frac.length > 0) { parts.push(".", ...frac); }
+      }
+      return { type: "NUM", val: parseFloat(parts.join("")) };
+    }
+    if (/[A-Za-z]/.test(peek())) return parseAtom();
+    throw new RangeError("unexpected character");
+  }
+
+  function parseAtom() {
+    const col = consume();  // a letter
+    const u = col.toUpperCase();
+    if (/[0-9]/.test(peek())) {
+      let row = "";
+      while (/[0-9]/.test(peek())) { row += consume(peek()); }
+      if (row === "") throw new RangeError("ref needs a row");
+      const r = parseInt(row, 10);
+      if (r < 1 || r > 12) throw new RangeError("ref outside grid");
+      if (peek() === ":") {
+        consume(":");
+        const rest = parseRef();  // second reference
+        return { type: "RANGE", refs: [ { r: r - 1, c: u.charCodeAt(0) - 65 }, rest ] };
+      }
+      return { type: "REF", ref: { r: r - 1, c: u.charCodeAt(0) - 65 } };
+    }
+    if (peek() === ":") {
+      let row = "";
+      while (/[0-9]/.test(peek())) { row += consume(peek()); }
+      if (row === "") throw new RangeError("malformed range");
+      const r1 = parseInt(row, 10);
+      if (r1 < 1 || r1 > 12) throw new RangeError("ref outside grid");
+      consume(":");
+      const rest = parseRef();
+      return { type: "RANGE", refs: [ { r: r1 - 1, c: u.charCodeAt(0) - 65 }, rest ] };
+    }
+    if (peek() === "(") {
+      let name = u;
+      while (/[A-Za-z]/.test(peek())) { name += consume(peek()).toUpperCase(); }
+      if (peek() === "(") {
+        consume("(");
+        const args = parseArgs();
+        if (peek() !== ")") throw new RangeError("expected )");
+        consume(")");
+        if (isKnown(name)) return { type: "FUNC", name, args };
+        throw new RangeError("unknown function");
+      }
+      throw new RangeError("expected (");
+    }
+    // a bare name (possibly several letters) not followed by '('
+    let name = u;
+    while (/[A-Za-z]/.test(peek())) { name += consume(peek()).toUpperCase(); }
+    if (peek() === "(") {
+      consume("(");
+      const args = parseArgs();
+      if (peek() !== ")") throw new RangeError("expected )");
+      consume(")");
+      if (isKnown(name)) return { type: "FUNC", name, args };
+      throw new RangeError("unknown function");
+    }
+    throw new RangeError("invalid after name");
+  }
+
+  function parseArgs() {
+    const args = [];
+    while (true) {
+      if (peek() === ")") { consume(); break; }
+      args.push(parseExpr());
+      if (peek() === ",") { consume(","); }
+      else if (peek() === ")") { consume(); break; }
+      else throw new RangeError("expected , or )");
+    }
+    return args;
+  }
+
+  const isKnown = (name) => { return name === "SUM" || name === "AVG" || name === "MIN" || name === "MAX"; };
+
+  function peek() { return s[pos]; }
+  function consume(c) { if (peek() !== c) throw new RangeError("expected " + c); pos++; }
+
+  function parseFormula(str) {
+    s = str;
+    pos = 0;
+    const ast = parseExpr();
+    if (pos !== s.length) throw new RangeError("trailing characters");
+    return ast;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Evaluation with cycle detection and error propagation
+  // ---------------------------------------------------------------------------
+  const raws = {};   // key (e.g. "A1") -> raw string
+  const displayed = {};  // key -> current value: number | "" | text | "#..." error
+
+  function evalNode(node, visiting, cache) {
+    if (node.type === "NUM") return node.val;
+    if (node.type === "REF") {
+      const v = computeCell(node.ref, visiting, cache);
+      if (isError(v)) return v;           // propagate error
+      if (v === "") return 0;             // empty cell in plain arithmetic -> 0
+      if (typeof v === "string") return "#VALUE!";  // text cell in arithmetic
+      return v;
+    }
+    if (node.type === "RANGE") {
+      const res = evalRange(node.refs, visiting, cache);
+      if (isError(res)) return res;       // first error in range order
+      return res;                         // array of numbers (may be empty)
+    }
+    if (node.type === "FUNC") {
+      const numbers = [];
+      for (const arg of node.args) {
+        const v = evalNode(arg, visiting, cache);
+        if (isError(v)) return v;         // first error, left-to-right
+        numbers.push(...(Array.isArray(v) ? v : [v]));
+      }
+      if (numbers.length === 0) {
+        if (node.name === "AVG") return "#DIV/0!";
+        return 0;
+      }
+      const sum = numbers.reduce((a, b) => a + b, 0);
+      if (node.name === "SUM") return sum;
+      if (node.name === "MIN") return Math.min(...numbers);
+      if (node.name === "MAX") return Math.max(...numbers);
+      return sum / numbers.length;
+    }
+    if (node.type === "BIN") {
+      const l = evalNode(node.left, visiting, cache);
+      if (isError(l)) return l;
+      const r = evalNode(node.right, visiting, cache);
+      if (isError(r)) return r;
+      if (node.op === "+") return l + r;
+      if (node.op === "-") return l - r;
+      if (node.op === "*") return l * r;
+      if (node.op === "/") return r === 0 ? "#DIV/0!" : l / r;
+    }
+    if (node.type === "UN") {
+      const v = evalNode(node.expr, visiting, cache);
+      if (isError(v)) return v;
+      return node.op === "-" ? -v : v;
+    }
+    if (node.type === "GROUP") return evalNode(node.expr, visiting, cache);
+    return 0;
+  }
+
+  function evalRange(refs, visiting, cache) {
+    // iterate in canonical row-major order regardless of corner written
+    const minR = Math.min(refs[0].r, refs[1].r);
+    const maxR = Math.max(refs[0].r, refs[1].r);
+    const minC = Math.min(refs[0].c, refs[1].c);
+    const maxC = Math.max(refs[0].c, refs[1].c);
+    const numbers = [];
+    for (let r = minR; r <= maxR; r++) {
+      for (let c = minC; c <= maxC; c++) {
+        const v = computeCell({ r: r, c: c }, visiting, cache);
+        if (isError(v)) return v;          // propagate first error in range order
+        if (v === "") continue;           // empty inside a function range -> ignored
+        if (typeof v === "string") continue; // text inside a function range -> ignored
+        numbers.push(v);
+      }
+    }
+    return numbers;
+  }
+
+  function computeCell(r, c, visiting, cache) {
+    const key = keyFor(r, c);
+    if (cache.has(key)) return cache.get(key);
+    if (visiting.has(key)) { cache.set(key, "#CYCLE!"); return "#CYCLE!"; }
+    const raw = raws[key] || "";
+    if (raw === "") { cache.set(key, ""); return ""; }
+    if (isPlainNumber(raw)) { cache.set(key, parseFloat(raw)); return parseFloat(raw); }
+    if (/^=/.test(raw)) {
+      visiting.add(key);
+      let v;
+      try {
+        const ast = parseFormula(raw.slice(1));
+        v = evalNode(ast, visiting, cache);
+      } catch (e) { v = "#ERROR!"; }
+      visiting.delete(key);
+      cache.set(key, v);
+      return v;
+    }
+    // plain text (does not start with "=")
+    cache.set(key, raw);
+    return raw;
+  }
+
+  function computeAll() {
+    // ensure all 96 cells exist in raws
+    for (let r = 0; r < ROWS; r++) {
+      for (let c = 0; c < COLS; c++) {
+        const key = keyFor(r, c);
+        if (!(key in raws)) raws[key] = "";
+      }
+    }
+    const visiting = new Set();
+    const cache = new Map();
+    for (let r = 0; r < ROWS; r++) {
+      for (let c = 0; c < COLS; c++) {
+        displayed[keyFor(r, c)] = computeCell(r, c, visiting, cache);
+      }
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // localStorage persistence
+  // ---------------------------------------------------------------------------
+  function ensureRaws() {
+    try {
+      const saved = localStorage.getItem("sheet-v1");
+      if (saved) raws = JSON.parse(saved);
+    } catch (e) { /* ignore */ }
+  }
+
+  function saveRaws() {
+    localStorage.setItem("sheet-v1", JSON.stringify(raws));
+  }
+
+  // ---------------------------------------------------------------------------
+  // Test API
+  // ---------------------------------------------------------------------------
+  window.sheet = {
+    set: function(ref, raw) {
+      try { const { r, c } = parseRef(ref); raws[keyFor(r, c)] = raw; } catch (e) { console.warn("bad ref", ref); }
+      saveRaws();
+      computeAll();
+      renderAll();
+    },
+    get: function(ref) {
+      try {
+        const { r, c } = parseRef(ref);
+        const v = displayed[keyFor(r, c)];
+        if (isError(v)) return v;
+        if (v === "") return "";
+        if (typeof v === "string") return v;   // text shown as typed
+        return fmtNum(v);                        // number display
+      } catch (e) { return "#ERROR!"; }
+    },
+    raw: function(ref) {
+      try { const { r, c } = parseRef(ref); return raws[keyFor(r, c)]; } catch (e) { return ""; }
+    },
+    clear: function() {
+      for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) {
+        const k = keyFor(r, c);
+        raws[k] = "";
+        displayed[k] = "";
+      }
+      localStorage.removeItem("sheet-v1");
+      computeAll();
+      renderAll();
+    }
+  };
+
+  function renderAll() {
+    for (let r = 0; r < ROWS; r++) {
+      for (let c = 0; c < COLS; c++) {
+        const cell = cells[r][c];
+        const k = keyFor(r, c);
+        if (editing && editing.r === r && editing.c === c) {
+          cell.contentEditable = "true";
+          cell.innerHTML = raws[k];
+        } else {
+          cell.contentEditable = "false";
+          cell.innerHTML = displayed[k];
+        }
+      }
+    }
+  }
+
+  let editing = null;
+
+  function startEdit(r, c) {
+    if (editing) commitEdit(editing.r, editing.c);
+    editing = { r: r, c: c };
+    const cell = cells[r][c];
+    cell.contentEditable = "true";
+    cell.innerHTML = raws[keyFor(r, c)];
+  }
+
+  function commitEdit(r, c) {
+    editing = null;
+    const cell = cells[r][c];
+    cell.contentEditable = "false";
+    cell.innerHTML = displayed[keyFor(r, c)];
+  }
+
+  // ---------------------------------------------------------------------------
+  // initialisation / build
+  // ---------------------------------------------------------------------------
+  function init() {
+    ensureRaws();
+    computeAll();
+    renderAll();
+  }
+
+  const cells = Array.from({ length: ROWS }, (_, r) =>
+    Array.from({ length: COLS }, (__, c) => {
+      const cell = document.createElement("div");
+      cell.style.cssText = "padding: 2px 4px; text-align: center; border: 1px solid #444; width: 38px; height: 22px; min-width: 22px;";
+      cell.contentEditable = "false";
+      cell.innerHTML = "";
+      return cell;
+    }));
+
+  const table = document.getElementById("sheet");
+  // header row: column letters A-H
+  const hdrRow = document.createElement("tr");
+  for (let c = 0; c < COLS; c++) {
+    const th = document.createElement("th");
+    th.textContent = String.fromCharCode(65 + c);
+    th.style.cssText = "padding: 2px 3px; font-weight: bold; text-align: center;";
+    hdrRow.appendChild(th);
+  }
+  table.appendChild(hdrRow);
+  for (let r = 0; r < ROWS; r++) {
+    const tr = document.createElement("tr");
+    const lbl = document.createElement("td");
+    lbl.textContent = String(r + 1);
+    lbl.style.cssText = "width: 24px; text-align: center; padding: 2px 3px;";
+    tr.appendChild(lbl);
+    for (let c = 0; c < COLS; c++) { tr.appendChild(cells[r][c]); }
+    table.appendChild(tr);
+  }
+
+  for (let r = 0; r < ROWS; r++) {
+    for (let c = 0; c < COLS; c++) {
+      const cell = cells[r][c];
+      const k = keyFor(r, c);
+      cell.addEventListener("click", () => startEdit(r, c));
+      cell.addEventListener("input", (e) => {
+        const v = e.target.textContent;
+        raws[k] = v;
+        saveRaws();
+        computeAll();
+        renderAll();
+      });
+      cell.addEventListener("blur", () => commitEdit(r, c));
+      cell.addEventListener("keydown", (e) => { if (e.key === "enter") commitEdit(r, c); });
+    }
+  }
+
+  init();
+})();
+</script>
+</body>
+</html>

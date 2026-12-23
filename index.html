@@ -3,77 +3,173 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Local AI Testing Space – games written by a local Qwen4 on a 6 GB laptop GPU</title>
+<title>Local AI Testing Space – local LLMs on a 6 GB laptop GPU</title>
 <style>
-  :root { --bg:#0f1115; --card:#181b22; --fg:#e8eaf0; --muted:#9aa3b2; --accent:#5eead4; --border:#2a2f3a; }
+  :root { --bg:#0f1115; --card:#181b22; --fg:#e8eaf0; --muted:#9aa3b2; --accent:#5eead4; --border:#2a2f3a; --good:#4ade80; --mid:#fbbf24; --bad:#f87171; }
   * { box-sizing: border-box; }
   body { margin:0; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; background:var(--bg); color:var(--fg); line-height:1.55; }
-  main { max-width: 920px; margin: 0 auto; padding: 40px 20px 60px; }
-  h1 { font-size: 1.8rem; margin: 0 0 6px; }
-  .sub { color: var(--muted); margin: 0 0 28px; }
-  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; }
-  .card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 18px; }
-  .card h2 { font-size: 1.1rem; margin: 0 0 6px; }
-  .tag { display:inline-block; font-size:.75rem; padding:2px 8px; border-radius:99px; border:1px solid var(--border); color:var(--muted); margin-right:4px; }
-  .ok { color:#4ade80; border-color:#14532d; } .warn { color:#fbbf24; border-color:#713f12; }
-  a { color: var(--accent); } .links a { margin-right: 12px; }
-  p.card-text { color: var(--muted); font-size: .92rem; margin: 10px 0; }
-  footer { margin-top: 36px; color: var(--muted); font-size: .85rem; }
+  main { max-width: 1040px; margin: 0 auto; padding: 40px 20px 60px; }
+  h1 { font-size: 1.9rem; margin: 0 0 8px; }
+  h2 { font-size: 1.3rem; margin: 44px 0 6px; padding-top: 8px; border-top: 1px solid var(--border); }
+  .lead { color: var(--muted); margin: 0 0 6px; max-width: 760px; }
+  .sk { color: var(--muted); font-style: italic; font-size: .9rem; margin: 0; max-width: 760px; }
+  .section-sub { color: var(--muted); margin: 0 0 18px; font-size: .95rem; max-width: 760px; }
+  nav { margin: 18px 0 0; display: flex; gap: 8px; flex-wrap: wrap; }
+  nav a { text-decoration: none; padding: 6px 14px; border: 1px solid var(--border); border-radius: 99px; color: var(--fg); font-size: .9rem; }
+  nav a:hover { border-color: var(--accent); color: var(--accent); }
+  a { color: var(--accent); }
+
+  .table-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: 12px; background: var(--card); }
+  table { border-collapse: collapse; width: 100%; font-size: .9rem; }
+  th, td { padding: 10px 12px; text-align: center; border-bottom: 1px solid var(--border); vertical-align: middle; white-space: nowrap; }
+  th { font-weight: 600; color: var(--muted); font-size: .8rem; text-transform: uppercase; letter-spacing: .03em; }
+  th:first-child, td:first-child { text-align: left; }
+  tr:last-child td { border-bottom: none; }
+  td small { display: block; color: var(--muted); font-size: .75rem; }
+  td.win { background: rgba(94,234,212,.07); }
+  .g { color: var(--good); font-weight: 600; } .m { color: var(--mid); font-weight: 600; } .b { color: var(--bad); font-weight: 600; } .n { color: var(--muted); }
+  .model small { display: block; color: var(--muted); font-size: .75rem; font-weight: 400; }
+  .legend { color: var(--muted); font-size: .82rem; margin: 10px 2px 0; }
+  .verdict { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; margin: 18px 0 0; padding: 0; list-style: none; }
+  @media (max-width: 640px) { .verdict { grid-template-columns: 1fr; } }
+  .verdict li { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; font-size: .9rem; color: var(--muted); }
+  .verdict b { color: var(--fg); }
+  .more { margin-top: 14px; display: flex; gap: 16px; flex-wrap: wrap; font-size: .92rem; }
+
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 16px; }
+  .card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 18px; display: flex; flex-direction: column; }
+  .card h3 { font-size: 1.05rem; margin: 0 0 8px; }
+  .tags { display: flex; gap: 6px; flex-wrap: wrap; }
+  .tag { font-size: .75rem; padding: 2px 9px; border-radius: 99px; border: 1px solid var(--border); color: var(--muted); }
+  .tag.ok { color: var(--good); border-color: #14532d; } .tag.warn { color: var(--mid); border-color: #713f12; }
+  .card p { color: var(--muted); font-size: .9rem; margin: 10px 0 14px; flex: 1; }
+  .links { display: flex; gap: 14px; flex-wrap: wrap; font-size: .9rem; margin-top: auto; }
+  footer { margin-top: 48px; padding-top: 16px; border-top: 1px solid var(--border); color: var(--muted); font-size: .85rem; }
 </style>
 </head>
 <body>
 <main>
   <h1>Local AI Testing Space</h1>
-  <p class="sub">Small apps and games written end to end by <b>Qwen4-35B-A3B running locally</b> on a laptop with an RTX&nbsp;3060 (6&nbsp;GB) and 32&nbsp;GB RAM, driven by the Hermes agent. Every task had a written spec; every result was checked by an independent browser test suite. The treasure-path task was also given to two cloud models (Claude Opus 5.5 and 5.6) for comparison.<br>
-  <i>SK: Malé aplikácie a hry, ktoré od začiatku do konca napísal lokálny model Qwen4 na notebooku so 6 GB grafikou. Každá úloha mala zadanie a výsledok overili nezávislé testy v prehliadači.</i></p>
+  <p class="lead">Local language models on an ordinary gaming laptop (RTX&nbsp;3060 with <b>6&nbsp;GB</b>, 32&nbsp;GB RAM), driven by the Hermes agent. Every task has a written spec, and every result is checked by an independent browser test, not by the model's own claims.</p>
+  <p class="sk">SK: Lokálne jazykové modely na bežnom notebooku so 6 GB grafikou. Každá úloha má zadanie a výsledok overujú nezávislé testy v prehliadači.</p>
+  <nav>
+    <a href="#shootout">Model shootout</a>
+    <a href="#apps">Apps by Qwen4</a>
+    <a href="#cloud">Local vs cloud</a>
+    <a href="https://github.com/PeterMacko/LocalAITestingSpace">GitHub</a>
+  </nav>
 
+  <h2 id="shootout">Model shootout</h2>
+  <p class="section-sub">Five local models, the same agent tasks, the same laptop, scored by frozen browser test suites (Dec 2026). Several numbers = repeated runs.</p>
+
+  <div class="table-wrap">
+  <table>
+    <thead>
+      <tr><th>Task (checks)</th><th>Qwen4 35B<br>Strata</th><th>Qwen4 35B<br>llama.cpp</th><th>Cascade-3 30B</th><th>Inkling 2 Mini</th><th>Ornith 1.5 35B</th><th>Dory 2.0 4B</th></tr>
+    </thead>
+    <tbody>
+      <tr><td>Treasure game (17)</td>
+        <td class="win"><a class="g" href="games/shootout/qwen4-treasure/">17</a> · <a class="g" href="games/shootout/qwen4-r2-treasure/">17</a> · <a class="g" href="games/shootout/qwen4-r3-treasure/">17</a><small>8 min</small></td>
+        <td><a class="g" href="games/shootout/qwen4-llama-treasure/">17</a><small>16 min</small></td>
+        <td><a class="g" href="games/shootout/cascade3-treasure/">17</a> · <a class="b" href="games/shootout/cascade3-r2-treasure/">5</a> · <a class="m" href="games/shootout/cascade3-r3-treasure/">15</a><small>28–45 min</small></td>
+        <td><a class="m" href="games/shootout/inkling-treasure/">15</a><small>60 min limit</small></td>
+        <td><a class="g" href="games/shootout/ornith-treasure/">17</a><small>22 min</small></td>
+        <td><a class="b" href="games/shootout/dory-treasure/">8</a><small>8 min</small></td></tr>
+      <tr><td>Expense bug fix (18)</td>
+        <td class="win"><a class="g" href="games/shootout/qwen4-expense/">17</a> · <a class="g" href="games/shootout/qwen4-r2-expense/">18</a> · <a class="g" href="games/shootout/qwen4-r3-expense/">17</a><small>3 min</small></td>
+        <td><a class="g" href="games/shootout/qwen4-llama-expense/">17</a><small>11 min</small></td>
+        <td><a class="b" href="games/shootout/cascade3-expense/">3</a> · <a class="g" href="games/shootout/cascade3-r2-expense/">18</a> · <a class="g" href="games/shootout/cascade3-r3-expense/">18</a><small>34–45 min</small></td>
+        <td><a class="g" href="games/shootout/inkling-expense/">17</a><small>26 min</small></td>
+        <td><a class="m" href="games/shootout/ornith-expense/">16</a><small>45 min limit</small></td>
+        <td><a class="b" href="games/shootout/dory-expense/">10</a><small>45 min limit</small></td></tr>
+      <tr><td>Spreadsheet (22)</td>
+        <td class="win"><a class="g" href="games/shootout/qwen4-sheet/">22</a><small>7 min</small></td>
+        <td><a class="g" href="games/shootout/qwen4-llama-sheet/">22</a><small>24 min</small></td>
+        <td><span class="b">0</span><small>no file</small></td>
+        <td class="n">–</td><td class="n">–</td>
+        <td><a class="b" href="games/shootout/dory-sheet/">4</a><small>45 min limit</small></td></tr>
+      <tr><td>3D pagoda (16)</td>
+        <td class="win"><a class="g" href="games/shootout/qwen4-pagoda/">16</a><small>20 min</small></td>
+        <td><a class="g" href="games/shootout/qwen4-llama-pagoda/">16</a><small>20 min</small></td>
+        <td class="n">–</td>
+        <td><a class="g" href="games/shootout/inkling-pagoda/">16</a><small>60 min limit</small></td>
+        <td class="n">–</td><td class="n">–</td></tr>
+      <tr><td>Camera, 31 gate events</td>
+        <td class="win"><span class="g">31/31</span><small>18 s each</small></td>
+        <td class="n">–</td><td class="n">no vision</td>
+        <td><span class="g">31/31</span><small>103 s each</small></td>
+        <td class="n">no vision</td><td class="n">no vision</td></tr>
+      <tr><td>Writing speed</td>
+        <td class="win"><b>65–75</b><small>tok/s</small></td>
+        <td>~36<small>tok/s</small></td><td>37–40<small>tok/s</small></td><td>15–17<small>tok/s</small></td><td>45–48<small>tok/s</small></td>
+        <td>52<small>tok/s at 2 loops (82 at 1)</small></td></tr>
+      <tr><td>Wait before answer, 47K prompt</td>
+        <td class="win"><b>26 s</b></td><td class="n">–</td><td>84 s</td><td>315 s</td><td>260 s</td><td>39 s</td></tr>
+    </tbody>
+  </table>
+  </div>
+  <p class="legend">Click a score to open that run's app. <span class="g">green</span> = full or near-full marks, <span class="m">yellow</span> = partly working, <span class="b">red</span> = mostly broken. "limit" = time ran out; the score is for the file written by then. "–" = not run.</p>
+
+  <ul class="verdict">
+    <li><b>Qwen4 on Strata stays.</b> The only model that finished every task by itself, every time, and the fastest.</li>
+    <li><b>The engine matters as much as the model.</b> The same Qwen4 on llama.cpp scores the same but takes 2–3× longer.</li>
+    <li><b>Cascade-3</b> can reach full marks, but not reliably, and is 4–10× slower.</li>
+    <li><b>Dory 2.0 (4B)</b> reasons well for its size, but writes buggy code; it is faster than Qwen only at its lowest setting.</li>
+  </ul>
+  <div class="more">
+    <a href="https://github.com/PeterMacko/LocalAITestingSpace/tree/main/games/shootout">Full results, speed tables and notes</a>
+    <a href="https://github.com/PeterMacko/LocalAITestingSpace/blob/main/games/shootout/OPUS_REVIEW.md">Independent review by Claude Opus 5.6</a>
+    <a href="https://github.com/PeterMacko/LocalAITestingSpace/tree/main/tests">Test suites</a>
+  </div>
+
+  <h2 id="apps">Apps written by Qwen4</h2>
+  <p class="section-sub">Qwen4-35B-A3B on the Strata engine (IQ3, reasoning high), one prompt per app, no edits by hand.</p>
   <div class="grid">
-    <div class="card" style="grid-column: 1 / -1; border-color: #5eead4;">
-      <h2>Model shootout: Qwen4 vs Inkling 2 Mini vs Ornith 1.5 vs Cascade-3</h2>
-      <span class="tag">4 local models · same tasks · 6 GB GPU</span><span class="tag ok">Qwen4 wins</span>
-      <p class="card-text">Treasure game, bug fix, a formula spreadsheet, a 3D voxel viewer and camera footage, scored by independent browser tests. Qwen4 on Strata finished everything on its own and was 3–8× faster; Inkling was accurate but slow, Ornith and Cascade-3 reasoned well but struggled as agents on this hardware.</p>
-      <div class="links"><a href="https://github.com/PeterMacko/LocalAITestingSpace/tree/main/games/shootout">Results and code</a><a href="https://github.com/PeterMacko/LocalAITestingSpace/tree/main/tests">Test suites</a><a href="games/shootout/inkling-pagoda/">3D pagoda (Inkling)</a><a href="games/shootout/qwen4-pagoda/">3D pagoda (Qwen)</a></div>
-    </div>
     <div class="card">
-      <h2>Tetris</h2>
-      <span class="tag">Strata · IQ3 · high</span><span class="tag ok">35 / 36 tests</span>
-      <p class="card-text">13 rules + a test API (forced piece queue, manual gravity ticks). Written in 18.5 min. The one failure: a vertical I piece cannot rotate at the left wall.</p>
+      <h3>Tetris</h3>
+      <div class="tags"><span class="tag ok">35 / 36 tests</span><span class="tag">18.5 min</span></div>
+      <p>13 rules plus a test API (forced piece queue, manual gravity ticks). The one failure: a vertical I piece cannot rotate at the left wall.</p>
       <div class="links"><a href="games/tetris/">Play</a><a href="games/tetris/PROMPT.md">Prompt</a></div>
     </div>
     <div class="card">
-      <h2>Expense tracker – bug fix</h2>
-      <span class="tag">Strata · IQ3 · high</span><span class="tag ok">17 / 17 tests</span>
-      <p class="card-text">An existing app with 5 planted bugs (described as user reports) + one new feature (monthly budgets). Fixed with targeted edits in 4 min 44 s.</p>
+      <h3>Expense tracker – bug fix</h3>
+      <div class="tags"><span class="tag ok">17 / 17 tests</span><span class="tag">4 min 44 s</span></div>
+      <p>An existing app with 5 planted bugs, described as user reports, plus one new feature (monthly budgets). Fixed with targeted edits.</p>
       <div class="links"><a href="games/expense-tracker/original/">Buggy original</a><a href="games/expense-tracker/fixed/">Fixed</a><a href="games/expense-tracker/PROMPT.md">Prompt</a></div>
     </div>
     <div class="card">
-      <h2>Treasure path – IQ3 on Strata</h2>
-      <span class="tag">Strata · IQ3 · high</span><span class="tag ok">17 / 17 rules</span>
-      <p class="card-text">Plan a path of arrows on a 4×4 board, then run it to the treasure. 461 lines in 11 min 25 s, every rule passed.</p>
+      <h3>Treasure path</h3>
+      <div class="tags"><span class="tag ok">17 / 17 rules</span><span class="tag">11 min 25 s</span></div>
+      <p>Plan a path of arrows on a 4×4 board, then run it to the treasure. 461 lines, every rule passed.</p>
       <div class="links"><a href="games/treasure-path-iq3/">Play</a><a href="games/treasure-path-iq3/PROMPT.md">Prompt</a></div>
     </div>
+  </div>
+
+  <h2 id="cloud">Local vs cloud: the treasure-path task</h2>
+  <p class="section-sub">The same prompt and the same Hermes agent, run on two cloud models and on an older local setup for comparison.</p>
+  <div class="grid">
     <div class="card">
-      <h2>Treasure path – Claude Opus 5.6 (cloud)</h2>
-      <span class="tag">Claude API · Opus 5.6</span><span class="tag ok">17 / 17 rules</span>
-      <p class="card-text">Same prompt, same Hermes agent, cloud model for comparison. 383 lines in 1 min 58 s, cost <b>$0.44</b> (161K tokens, mostly the agent's cached system prompt).</p>
+      <h3>Claude Opus 5.6 (cloud)</h3>
+      <div class="tags"><span class="tag ok">17 / 17 rules</span><span class="tag">1 min 58 s</span><span class="tag">$0.44</span></div>
+      <p>383 lines. 161K tokens, mostly the agent's cached system prompt. Tested its own game in a headless browser.</p>
       <div class="links"><a href="games/treasure-path-opus56/">Play</a><a href="games/treasure-path-opus56/PROMPT.md">Prompt</a></div>
     </div>
     <div class="card">
-      <h2>Treasure path – Claude Opus 5.5 (cloud)</h2>
-      <span class="tag">Claude API · Opus 5.5</span><span class="tag ok">17 / 17 rules</span>
-      <p class="card-text">Same prompt. 473 lines in 3 min 1 s, cost <b>$0.43</b> (225K tokens). Both Opus models self-tested their game in a headless browser.</p>
+      <h3>Claude Opus 5.5 (cloud)</h3>
+      <div class="tags"><span class="tag ok">17 / 17 rules</span><span class="tag">3 min 1 s</span><span class="tag">$0.43</span></div>
+      <p>473 lines, 225K tokens. Also tested its own game in a headless browser, with more API calls (8 vs 5).</p>
       <div class="links"><a href="games/treasure-path-opus55/">Play</a><a href="games/treasure-path-opus55/PROMPT.md">Prompt</a></div>
     </div>
     <div class="card">
-      <h2>Treasure path – IQ2 on llama.cpp</h2>
-      <span class="tag">llama.cpp · IQ2_XXS</span><span class="tag warn">3 bugs + 1 rule missed</span>
-      <p class="card-text">The same prompt on the first setup (2-bit model, 16 GB RAM). Faster (about 7 min) but wrong in places – kept here for comparison.</p>
+      <h3>Qwen4, first setup (IQ2 on llama.cpp)</h3>
+      <div class="tags"><span class="tag warn">3 bugs + 1 rule missed</span><span class="tag">~7 min</span></div>
+      <p>The 2-bit model on the first setup (16 GB RAM). Faster, but wrong in places. Kept to show how much the current setup improved.</p>
       <div class="links"><a href="games/treasure-path-iq2/">Play</a><a href="games/treasure-path-iq2/PROMPT.md">Prompt</a></div>
     </div>
   </div>
 
   <footer>
-    Part of the <b>Project 22</b> write-up about running Qwen4 on a 4–5 year old laptop GPU. Camera-analysis code: <a href="https://github.com/PeterMacko/CameraDetectionStuff">CameraDetectionStuff</a>. License: MIT.
+    Part of the <b>Project 22</b> write-up about running local models on a 4–5 year old laptop GPU. Tests, runs and write-up were done by an AI agent (Hermes) on the owner's machine. Camera-analysis code: <a href="https://github.com/PeterMacko/CameraDetectionStuff">CameraDetectionStuff</a>. License: MIT.
   </footer>
 </main>
 </body>
