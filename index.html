@@ -4,8 +4,12 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Local AI Testing Space – local LLMs on a 6 GB laptop GPU</title>
+<script>try { if (localStorage.getItem('theme') === 'dark') document.documentElement.setAttribute('data-theme', 'dark'); } catch (e) {}</script>
 <style>
-  :root { --bg:#0f1115; --card:#181b22; --fg:#e8eaf0; --muted:#9aa3b2; --accent:#5eead4; --border:#2a2f3a; --good:#4ade80; --mid:#fbbf24; --bad:#f87171; }
+  :root { --bg:#f7f8fa; --card:#ffffff; --fg:#1c2230; --muted:#5b6474; --accent:#0f766e; --border:#dde1e8; --good:#15803d; --mid:#b45309; --bad:#dc2626; --win:rgba(15,118,110,.07); --okb:#bbf7d0; --warnb:#fde68a; }
+  [data-theme="dark"] { --bg:#0f1115; --card:#181b22; --fg:#e8eaf0; --muted:#9aa3b2; --accent:#5eead4; --border:#2a2f3a; --good:#4ade80; --mid:#fbbf24; --bad:#f87171; --win:rgba(94,234,212,.07); --okb:#14532d; --warnb:#713f12; }
+  .theme-btn { margin-left: auto; cursor: pointer; background: var(--card); color: var(--fg); border: 1px solid var(--border); border-radius: 99px; padding: 6px 14px; font: inherit; font-size: .9rem; }
+  .theme-btn:hover { border-color: var(--accent); color: var(--accent); }
   * { box-sizing: border-box; }
   body { margin:0; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; background:var(--bg); color:var(--fg); line-height:1.55; }
   main { max-width: 1040px; margin: 0 auto; padding: 40px 20px 60px; }
@@ -26,7 +30,7 @@
   th:first-child, td:first-child { text-align: left; }
   tr:last-child td { border-bottom: none; }
   td small { display: block; color: var(--muted); font-size: .75rem; }
-  td.win { background: rgba(94,234,212,.07); }
+  td.win { background: var(--win); }
   .g { color: var(--good); font-weight: 600; } .m { color: var(--mid); font-weight: 600; } .b { color: var(--bad); font-weight: 600; } .n { color: var(--muted); }
   .model small { display: block; color: var(--muted); font-size: .75rem; font-weight: 400; }
   .legend { color: var(--muted); font-size: .82rem; margin: 10px 2px 0; }
@@ -41,7 +45,7 @@
   .card h3 { font-size: 1.05rem; margin: 0 0 8px; }
   .tags { display: flex; gap: 6px; flex-wrap: wrap; }
   .tag { font-size: .75rem; padding: 2px 9px; border-radius: 99px; border: 1px solid var(--border); color: var(--muted); }
-  .tag.ok { color: var(--good); border-color: #14532d; } .tag.warn { color: var(--mid); border-color: #713f12; }
+  .tag.ok { color: var(--good); border-color: var(--okb); } .tag.warn { color: var(--mid); border-color: var(--warnb); }
   .card p { color: var(--muted); font-size: .9rem; margin: 10px 0 14px; flex: 1; }
   .links { display: flex; gap: 14px; flex-wrap: wrap; font-size: .9rem; margin-top: auto; }
   footer { margin-top: 48px; padding-top: 16px; border-top: 1px solid var(--border); color: var(--muted); font-size: .85rem; }
@@ -57,7 +61,21 @@
     <a href="#apps">Apps by Qwen4</a>
     <a href="#cloud">Local vs cloud</a>
     <a href="https://github.com/PeterMacko/LocalAITestingSpace">GitHub</a>
+    <button class="theme-btn" id="themeBtn" type="button" aria-label="Switch light/dark mode">🌙 Dark</button>
   </nav>
+  <script>
+    (function () {
+      var btn = document.getElementById('themeBtn'), root = document.documentElement;
+      function label() { btn.textContent = root.getAttribute('data-theme') === 'dark' ? '☀️ Light' : '🌙 Dark'; }
+      label();
+      btn.addEventListener('click', function () {
+        var dark = root.getAttribute('data-theme') !== 'dark';
+        if (dark) root.setAttribute('data-theme', 'dark'); else root.removeAttribute('data-theme');
+        try { localStorage.setItem('theme', dark ? 'dark' : 'light'); } catch (e) {}
+        label();
+      });
+    })();
+  </script>
 
   <h2 id="shootout">Model shootout</h2>
   <p class="section-sub">Five local models, the same agent tasks, the same laptop, scored by frozen browser test suites (Dec 2026). Several numbers = repeated runs.</p>
@@ -108,7 +126,7 @@
     </tbody>
   </table>
   </div>
-  <p class="legend">Click a score to open that run's app. <span class="g">green</span> = full or near-full marks, <span class="m">yellow</span> = partly working, <span class="b">red</span> = mostly broken. "limit" = time ran out; the score is for the file written by then. "–" = not run.</p>
+  <p class="legend">Click a score to open that run's app. <span class="g">green</span> = full or near-full marks, <span class="m">orange</span> = partly working, <span class="b">red</span> = mostly broken. "limit" = time ran out; the score is for the file written by then. "–" = not run.</p>
 
   <ul class="verdict">
     <li><b>Qwen4 on Strata stays.</b> The only model that finished every task by itself, every time, and the fastest.</li>
