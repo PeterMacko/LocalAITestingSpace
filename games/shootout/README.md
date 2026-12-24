@@ -6,10 +6,10 @@ Five local models, the same tasks, the same agent (Hermes), the same laptop, and
 
 **In short**
 - **Qwen4-35B-A3B on the Strata engine stays the daily model.** It is the only one that finished every task by itself, every time, and it is the fastest.
-- **Cascade-3** can match Qwen's scores, but not reliably, and it is 4–10× slower.
+- **Cascade-3** can match Qwen's scores, but not reliably, and its finished runs took about 3.5× (treasure) to 13× (expense) longer.
 - **Inkling 2 Mini** is accurate but very slow on this card. **Ornith 1.5** reasons well but only fits 64K (deleted after round 1).
 - **Dory 2.0 (4B)** is impressive for its size on pure reasoning (14/14), but weak as a coding agent, and only faster than Qwen at its lowest setting.
-- **The engine matters as much as the model:** the same Qwen4 is 2–3× slower on llama.cpp, with the same scores.
+- **The engine matters as much as the model:** the same Qwen4 is about 2–3.5× slower on llama.cpp in the text tasks, with the same scores.
 
 ## Scoreboard
 
@@ -61,7 +61,7 @@ Hardware: Dell G15 laptop, RTX 3060 Laptop **6 GB**, i7-11800H, 32 GB DDR4-3200,
 
 ## What we learned
 - **Qwen4 on Strata:** over 3 runs never below 17/17 treasure and 17/18 expense, always under 9 minutes. Only weak spot: a budget of 0 counted as "no budget" in 2 of 3 runs.
-- **Engine vs model:** on llama.cpp the same Qwen4 files give the same scores but take 2–3× longer. Strata is what makes this card fast.
+- **Engine vs model:** on llama.cpp the same Qwen4 files give the same scores but take about 1.9× (treasure), 3.4× (expense) and 3.3× (spreadsheet) longer; the 3D task took the same time. Strata is what makes this card fast.
 - **Cascade-3:** across 3 runs it scored 3, 18, 18 on expense and 17, 5, 15 on treasure, and wrote nothing for the spreadsheet. It overthinks (32K tokens of thinking in its first turn) and its Slovak drifts into Czech and English.
 - **Inkling 2 Mini:** everything it finished was correct, but at 15 tok/s writing every agent task takes 25–60 minutes.
 - **Ornith 1.5:** strong reasoning, but with an agent every long turn re-reads the whole conversation (about 6 minutes per turn at 50K tokens).
@@ -83,5 +83,5 @@ Hardware: Dell G15 laptop, RTX 3060 Laptop **6 GB**, i7-11800H, 32 GB DDR4-3200,
 ³ Both misses come from one design choice (the player jumps back to the start after the run), which the prompt doesn't forbid; arguably 17/17.  
 ⁴ All 9 misses come from one real bug: no treasure is placed when the page loads (it sits hidden under the player until you click "New game"), and the suite's run checks need one. With "New game" clicked first, the same checks give [16/17](dory-treasure/test-results-newgame-variant.json); only "Moves: 0" after a reset is missing. The frozen number stands. *(Corrected: an earlier version of this note wrongly said the first run reports "Success!".)*  
 ⁵ 4 of the 5 bugs fixed (CSV quoting not); the monthly budget feature was not built at all.  
-⁶ The grid and raw values work, but almost every formula evaluates to `0` or `#ERROR!`.  
+⁶ Raw values are stored, but the grid is laid out wrong (cells stacked inside column B) and almost every formula evaluates to `0` or `#ERROR!`.  
 ⁷ [`shan18/llama.cpp`](https://github.com/shan18/llama.cpp) branch `nemotron-academia` at `c7a2009`, built with CUDA 13.1; upstream support ([llama.cpp PR #32766](https://github.com/ggml-org/llama.cpp/pull/32766)) is not merged yet. Loops are set with `--override-kv dory2.num_loops=int:N`. At 4 loops the 128K cache does not fit in 6 GB unless the "last loop" cache mode is used (35 tok/s).

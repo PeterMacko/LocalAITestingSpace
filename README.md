@@ -23,7 +23,7 @@ Local language models on an ordinary gaming laptop, driven by the [Hermes](https
 | Camera (31 events) | **31/31**, 18 s each | – | no vision | 31/31, 103 s each | no vision | no vision |
 | Writing speed (tok/s) | **65–75** | ~36 | 37–40 | 15–17 | 45–48 | 52 (2 loops) |
 
-**Qwen4-35B-A3B on the Strata engine stays the daily model**: the only one that finished every task by itself, every time, and the fastest. The same Qwen4 on llama.cpp scores the same but is 2–3× slower, so the engine matters as much as the model. Times, footnotes, result folders and the review: [`games/shootout/`](games/shootout/).
+**Qwen4-35B-A3B on the Strata engine stays the daily model**: the only one that finished every task by itself, every time, and the fastest. The same Qwen4 on llama.cpp scores the same but is about 2–3.5× slower on the text tasks, so the engine matters as much as the model. Times, footnotes, result folders and the review: [`games/shootout/`](games/shootout/).
 
 ## Apps written by Qwen4
 
