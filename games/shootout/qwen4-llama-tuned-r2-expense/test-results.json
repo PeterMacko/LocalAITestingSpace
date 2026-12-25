@@ -1,0 +1,86 @@
+{
+ "bug1_total": [
+  true,
+  "24.75 \u20ac"
+ ],
+ "bug1_total_after_reload": [
+  true,
+  "24.75 \u20ac rows=3"
+ ],
+ "bug3_month_filter_dec": [
+  true,
+  [
+   "2026-12-05",
+   "2026-12-04",
+   "2026-12-03"
+  ]
+ ],
+ "bug3_month_filter_nov": [
+  true,
+  [
+   "2026-11-20",
+   "2026-11-15"
+  ]
+ ],
+ "bug2_delete_filtered": [
+  true,
+  "before=['Groceries', 'Bus ticket', 'Cinema', 'November rent', 'Old lunch'] after=['Groceries', 'Bus ticket', 'Cinema', 'November rent']"
+ ],
+ "bug4_edit_no_duplicate": [
+  true,
+  [
+   "Cinema + popcorn|11.00 \u20ac",
+   "Bus ticket|5.00 \u20ac",
+   "Groceries|12.50 \u20ac",
+   "November rent|400.00 \u20ac"
+  ]
+ ],
+ "bug5_csv_quoting": [
+  true,
+  "n,Fun,11.00\n2026-12-04,Bus ticket,Transport,5.00\n2026-12-03,Groceries,Food,12.50\n2026-11-15,November rent,Housing,400.00"
+ ],
+ "feat_budget_inputs": [
+  true,
+  "5 inputs"
+ ],
+ "feat_over_budget_marked": [
+  true,
+  "set=True over=True text='Food35.90 \u20ac / 20.00 \u20ac'"
+ ],
+ "feat_spent_slash_budget": [
+  true,
+  "Food35.90 \u20ac / 20.00 \u20ac"
+ ],
+ "feat_under_budget_unmarked": [
+  true,
+  false
+ ],
+ "feat_budget_uses_selected_month": [
+  true,
+  "dec=True nov=False"
+ ],
+ "feat_no_month_no_marking_hint": [
+  true,
+  "over=0 hint=True"
+ ],
+ "feat_budget_persisted": [
+  true,
+  "value=30 ls={\"Food\":30}"
+ ],
+ "feat_over_after_reload": [
+  true,
+  true
+ ],
+ "reg_desc_not_html": [
+  true,
+  ""
+ ],
+ "feat_budget_zero_is_a_budget": [
+  false,
+  "zero: over=False text='Food35.90 \u20ac' | empty: over=False text='Food35.90 \u20ac'"
+ ],
+ "no_js_errors": [
+  true,
+  []
+ ]
+}

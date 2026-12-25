@@ -1,0 +1,322 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Expense Tracker</title>
+<style>
+  :root { --bg:#f5f6f8; --card:#fff; --text:#222; --muted:#666; --accent:#2f6fde; --danger:#d33; --border:#dde1e7; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: system-ui, sans-serif; background:var(--bg); color:var(--text); }
+  main { max-width: 860px; margin: 24px auto; padding: 0 16px; }
+  h1 { margin: 0 0 16px; }
+  section { background:var(--card); border:1px solid var(--border); border-radius:10px; padding:14px 16px; margin-bottom:16px; }
+  form, #filters { display:flex; flex-wrap:wrap; gap:10px; align-items:flex-end; }
+  label { display:flex; flex-direction:column; font-size:13px; color:var(--muted); gap:4px; }
+  input, select, button { font: inherit; padding:6px 8px; border:1px solid var(--border); border-radius:6px; }
+  button { background:var(--accent); color:#fff; border:none; cursor:pointer; }
+  button.secondary { background:#888; }
+  button.link { background:none; color:var(--accent); padding:2px 6px; }
+  button.link.danger { color:var(--danger); }
+  .error { color:var(--danger); min-height:1em; margin:8px 0 0; font-size:14px; }
+  table { width:100%; border-collapse:collapse; background:var(--card); border:1px solid var(--border); border-radius:10px; overflow:hidden; margin-bottom:16px; }
+  th, td { padding:8px 10px; border-bottom:1px solid var(--border); text-align:left; }
+  td.num, th.num { text-align:right; font-variant-numeric: tabular-nums; }
+  tfoot td { font-weight:bold; }
+  #cat-summary { list-style:none; padding:0; margin:0; }
+  #cat-summary li { display:flex; justify-content:space-between; padding:4px 0; border-bottom:1px dashed var(--border); }
+  .empty { color:var(--muted); text-align:center; }
+#cat-summary li.over-budget { color:var(--danger); font-weight:bold; }
+.budget-input { width:90px; margin-left:auto; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Expense Tracker</h1>
+
+  <!-- Add / edit form -->
+  <section id="form-section">
+    <form id="expense-form">
+      <input type="hidden" id="edit-id">
+      <label>Date <input type="date" id="f-date" required></label>
+      <label>Description <input type="text" id="f-desc" required></label>
+      <label>Category <select id="f-cat"></select></label>
+      <label>Amount (€) <input type="number" id="f-amount" step="0.01" min="0.01" required></label>
+      <button type="submit" id="save-btn">Add</button>
+      <button type="button" id="cancel-edit" class="secondary" hidden>Cancel</button>
+    </form>
+    <p id="form-error" class="error"></p>
+  </section>
+
+  <!-- Filters and export -->
+  <section id="filters">
+    <label>Month <input type="month" id="filter-month"></label>
+    <label>Category
+      <select id="filter-cat"><option value="">All</option></select>
+    </label>
+    <button type="button" id="clear-filters" class="secondary">Clear filters</button>
+    <button type="button" id="export-csv">Export CSV</button>
+  </section>
+
+  <!-- Expense list -->
+  <table id="expense-table">
+    <thead><tr><th>Date</th><th>Description</th><th>Category</th><th class="num">Amount</th><th></th></tr></thead>
+    <tbody></tbody>
+    <tfoot><tr><td colspan="3">Total</td><td class="num" id="total">0.00 €</td><td></td></tr></tfoot>
+  </table>
+
+  <!-- Per-category summary of the visible expenses -->
+  <section id="summary">
+    <h2>By category</h2>
+    <p id="budget-hint" hidden>Select a month to compare with budgets</p>
+    <ul id="cat-summary"></ul>
+  </section>
+</main>
+
+<script>
+// ---------- State ----------
+const CATEGORIES = ["Food", "Transport", "Housing", "Fun", "Other"];
+const STORAGE_KEY = "expenses-v1";
+const BUDGET_KEY = "budgets-v1";
+
+let expenses = load();                       // [{id, date:"YYYY-MM-DD", desc, cat, amount:Number}]
+let budgets = loadBudgets();                 // { "<Category>": Number } (EUR per month)
+let nextId = expenses.reduce((m, e) => Math.max(m, e.id), 0) + 1;
+
+const $ = (id) => document.getElementById(id);
+
+function load() {
+  try { return JSON.parse(localStorage.getItem(STORAGE_KEY)) || []; }
+  catch { return []; }
+}
+function save() {
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(expenses));
+}
+function loadBudgets() {
+  try { return JSON.parse(localStorage.getItem(BUDGET_KEY)) || {}; }
+  catch { return {}; }
+}
+function saveBudgets() {
+  localStorage.setItem(BUDGET_KEY, JSON.stringify(budgets));
+}
+
+// ---------- Helpers ----------
+function formatMoney(n) {
+  return Number(n).toFixed(2) + " €";
+}
+
+// Expense month as "YYYY-MM" (same format as <input type="month">).
+// The date is already a "YYYY-MM-DD" string, so slice it directly: this avoids
+// the 0-based getMonth() off-by-one and any timezone shift from Date parsing.
+function monthOf(expense) {
+  return expense.date.slice(0, 7);
+}
+
+// The expenses that match the current filters, newest first
+function visibleExpenses() {
+  const month = $("filter-month").value;
+  const cat = $("filter-cat").value;
+  return expenses
+    .filter(e => !month || monthOf(e) === month)
+    .filter(e => !cat || e.cat === cat)
+    .sort((a, b) => b.date.localeCompare(a.date) || b.id - a.id);
+}
+
+// ---------- Rendering ----------
+function render() {
+  const list = visibleExpenses();
+  const tbody = document.querySelector("#expense-table tbody");
+  tbody.innerHTML = "";
+
+  if (list.length === 0) {
+    tbody.innerHTML = '<tr><td colspan="5" class="empty">No expenses</td></tr>';
+  }
+
+  for (const e of list) {
+    const tr = document.createElement("tr");
+    tr.dataset.id = e.id;
+    tr.innerHTML = `
+      <td>${e.date}</td>
+      <td></td>
+      <td>${e.cat}</td>
+      <td class="num">${formatMoney(e.amount)}</td>
+      <td>
+        <button class="link edit-btn" data-id="${e.id}">Edit</button>
+        <button class="link danger delete-btn" data-id="${e.id}">Delete</button>
+      </td>`;
+    tr.children[1].textContent = e.desc;      // user text: never as HTML
+    tbody.appendChild(tr);
+  }
+
+  const total = list.reduce((sum, e) => sum + Number(e.amount), 0);
+  $("total").textContent = formatMoney(total);
+
+  renderSummary(list);
+}
+
+function renderSummary(list) {
+  const ul = $("cat-summary");
+  const month = $("filter-month").value;
+  ul.innerHTML = "";
+  // Hint only when no month is selected (budgets need a month to compare against)
+  $("budget-hint").hidden = !!month;
+
+  for (const cat of CATEGORIES) {
+    const spent = list.filter(e => e.cat === cat).reduce((s, e) => s + Number(e.amount), 0);
+    const li = document.createElement("li");
+    li.dataset.cat = cat;
+    li.innerHTML = `<span>${cat}</span>` +
+      `<input type="number" class="budget-input" data-cat="${cat}" step="0.01" min="0" placeholder="Budget €">` +
+      `<span class="spent"></span>`;
+
+    const input = li.querySelector(".budget-input");
+    if (budgets[cat] != null) input.value = budgets[cat];   // restore after reload
+    input.addEventListener("input", onBudgetChange);
+
+    updateSpentDisplay(li, spent, month);
+    ul.appendChild(li);
+  }
+}
+
+// Sets the "<spent> / <budget>" text and the over-budget class of one category row.
+// Works on existing DOM (no rebuild), so editing a budget input keeps focus.
+function updateSpentDisplay(li, spent, month) {
+  const cat = li.dataset.cat;
+  const budget = Number(budgets[cat]);
+  const span = li.querySelector(".spent");
+  if (month && budget > 0) {
+    span.textContent = formatMoney(spent) + " / " + formatMoney(budget);
+    li.classList.toggle("over-budget", spent > budget);
+  } else {
+    span.textContent = formatMoney(spent);
+    li.classList.remove("over-budget");
+  }
+}
+
+// Live update on budget input changes (no reload): refresh totals/classes only.
+function onBudgetChange(ev) {
+  const cat = ev.target.dataset.cat;
+  const value = parseFloat(ev.target.value);
+  if (!(value > 0)) delete budgets[cat];    // empty/invalid = no budget
+  else budgets[cat] = value;
+  saveBudgets();
+
+  const list = visibleExpenses();
+  const month = $("filter-month").value;
+  document.querySelectorAll("#cat-summary li").forEach(li => {
+    const spent = list.filter(e => e.cat === li.dataset.cat)
+                      .reduce((s, e) => s + Number(e.amount), 0);
+    updateSpentDisplay(li, spent, month);
+  });
+}
+
+// ---------- Form: add and edit ----------
+function resetForm() {
+  $("expense-form").reset();
+  $("edit-id").value = "";
+  $("f-date").value = new Date().toISOString().slice(0, 10);
+  $("save-btn").textContent = "Add";
+  $("cancel-edit").hidden = true;
+  $("form-error").textContent = "";
+}
+
+function startEdit(id) {
+  const e = expenses.find(x => x.id === id);
+  if (!e) return;
+  $("edit-id").value = e.id;
+  $("f-date").value = e.date;
+  $("f-desc").value = e.desc;
+  $("f-cat").value = e.cat;
+  $("f-amount").value = e.amount;
+  $("save-btn").textContent = "Save";
+  $("cancel-edit").hidden = false;
+}
+
+$("expense-form").addEventListener("submit", (ev) => {
+  ev.preventDefault();
+  const date = $("f-date").value;
+  const desc = $("f-desc").value.trim();
+  const cat = $("f-cat").value;
+  const amount = parseFloat($("f-amount").value);
+
+  if (!date || !desc || !(amount > 0)) {
+    $("form-error").textContent = "Please fill in date, description and a positive amount.";
+    return;
+  }
+
+  // edit-id comes from a hidden input, so it is a string: compare as Number.
+  const editId = $("edit-id").value ? Number($("edit-id").value) : null;
+  const i = expenses.findIndex(e => e.id === editId);
+  if (i >= 0) {
+    expenses[i] = { ...expenses[i], date, desc, cat, amount };
+  } else {
+    // store the parsed NUMBER, not the raw input string (string amounts broke total/CSV)
+    expenses.push({ id: nextId++, date, desc, cat, amount });
+  }
+  save();
+  resetForm();
+  render();
+});
+
+$("cancel-edit").addEventListener("click", resetForm);
+
+// ---------- Table actions (event delegation) ----------
+document.querySelector("#expense-table tbody").addEventListener("click", (ev) => {
+  const btn = ev.target.closest("button");
+  if (!btn) return;
+  const id = Number(btn.dataset.id);
+  if (btn.classList.contains("delete-btn")) {
+    // Delete by id, not by DOM row index: the table is sorted/filtered, so its
+    // row positions do NOT match the order of the expenses array.
+    const index = expenses.findIndex(x => x.id === id);
+    if (index >= 0) expenses.splice(index, 1);
+    save();
+    render();
+  } else if (btn.classList.contains("edit-btn")) {
+    startEdit(id);
+  }
+});
+
+// ---------- Filters ----------
+$("filter-month").addEventListener("change", render);
+$("filter-cat").addEventListener("change", render);
+$("clear-filters").addEventListener("click", () => {
+  $("filter-month").value = "";
+  $("filter-cat").value = "";
+  render();
+});
+
+// ---------- CSV export ----------
+// RFC 4180 quoting: fields containing comma, double quote or newline are wrapped
+// in double quotes, with inner quotes doubled.
+function csvField(value) {
+  const s = String(value);
+  return /[",\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+}
+
+// CSV of the visible expenses (header + one line per expense)
+function buildCSV() {
+  const rows = [["Date", "Description", "Category", "Amount"]];
+  for (const e of visibleExpenses()) rows.push([e.date, e.desc, e.cat, Number(e.amount).toFixed(2)]);
+  return rows.map(r => r.map(csvField).join(",")).join("\n");
+}
+
+$("export-csv").addEventListener("click", () => {
+  const blob = new Blob([buildCSV()], { type: "text/csv" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = "expenses.csv";
+  a.click();
+  URL.revokeObjectURL(a.href);
+});
+
+// ---------- Init ----------
+for (const cat of CATEGORIES) {
+  $("f-cat").add(new Option(cat, cat));
+  $("filter-cat").add(new Option(cat, cat));
+}
+resetForm();
+render();
+</script>
+</body>
+</html>

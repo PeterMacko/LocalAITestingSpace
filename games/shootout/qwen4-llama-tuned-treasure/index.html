@@ -1,0 +1,448 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Treasure Hunt — plan, then run</title>
+<style>
+  /* ---------- Page layout: one centered column (requirement 17) ---------- */
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    padding: 24px 12px;
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    background: #f2f5f9;
+    color: #1f2937;
+    display: flex;
+    justify-content: center;          /* board and everything else stay centered */
+  }
+  .game { width: 100%; max-width: 430px; text-align: center; }
+
+  h1 { font-size: 1.4rem; margin: 0 0 2px; }
+  .subtitle { color: #6b7280; font-size: 0.9rem; margin: 0 0 14px; }
+
+  /* Badge showing the current phase (requirement 3) */
+  #phaseBadge {
+    display: inline-block;
+    padding: 4px 14px;
+    border-radius: 999px;
+    font-size: 0.85rem;
+    font-weight: 600;
+    background: #dbeafe;
+    color: #1d4ed8;
+    margin-bottom: 12px;
+  }
+
+  /* ---------- The board (requirement 17: square cells, centered) ---------- */
+  #boardWrap { position: relative; display: inline-block; }
+  #board {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);   /* 4 columns => 4x4 board (requirement 1) */
+    gap: 6px;
+    width: min(320px, 88vw);
+    margin: 0 auto;
+  }
+  .cell {
+    aspect-ratio: 1 / 1;                     /* keeps every cell a perfect square */
+    background: #ffffff;
+    border: 2px solid #d7dce3;
+    border-radius: 10px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 2rem;
+    line-height: 1;
+  }
+  /* "Bump!" pops up over the board for one step (requirement 12) */
+  #bumpMsg {
+    position: absolute;
+    top: -14px;
+    left: 50%;
+    transform: translateX(-50%);
+    background: #fee2e2;
+    color: #b91c1c;
+    border: 1px solid #fca5a5;
+    border-radius: 8px;
+    padding: 3px 12px;
+    font-weight: 700;
+    display: none;
+  }
+
+  /* ---------- "Your path" block, separate from the board (requirement 6) ---------- */
+  #pathPanel {
+    margin: 14px auto 4px;
+    padding: 10px 14px;
+    background: #ffffff;
+    border: 2px solid #d7dce3;
+    border-radius: 10px;
+  }
+  #pathPanel h2 { font-size: 0.95rem; margin: 0 0 6px; color: #374151; }
+  #pathRow {
+    min-height: 34px;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    align-items: center;
+    gap: 6px;                 /* spaces between arrows, e.g. "→ → ↓ ↓ ←" */
+    font-size: 1.5rem;
+  }
+  #pathRow .empty { font-size: 0.95rem; color: #9ca3af; font-style: italic; }
+  /* The arrow currently being executed is highlighted during RUN (requirement 10) */
+  #pathRow .arrow.current {
+    background: #fde68a;
+    outline: 2px solid #f59e0b;
+    border-radius: 6px;
+    padding: 0 4px;
+  }
+  #moveCount { font-size: 0.9rem; color: #4b5563; margin-top: 6px; }
+
+  /* ---------- Buttons ---------- */
+  .controls { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin: 14px 0 4px; }
+  button {
+    font: inherit;
+    padding: 8px 14px;
+    border-radius: 8px;
+    border: 1px solid #cbd5e1;
+    background: #ffffff;
+    cursor: pointer;
+  }
+  button:hover:not(:disabled) { background: #eef2f7; }
+  button:disabled { opacity: 0.45; cursor: not-allowed; }   /* visible disabled state (requirement 11) */
+  #runBtn { background: #16a34a; border-color: #15803d; color: #fff; font-weight: 700; }
+  #runBtn:hover:not(:disabled) { background: #15803d; }
+  #newGameBtn { background: #2563eb; border-color: #1d4ed8; color: #fff; font-weight: 700; }
+  #newGameBtn:hover:not(:disabled) { background: #1d4ed8; }
+
+  /* ---------- Result message (requirement 15) ---------- */
+  #resultMsg {
+    margin-top: 12px;
+    padding: 10px 14px;
+    border-radius: 10px;
+    font-weight: 600;
+    display: none;
+  }
+  #resultMsg.success { display: block; background: #dcfce7; color: #15803d; border: 1px solid #86efac; }
+  #resultMsg.fail    { display: block; background: #fee2e2; color: #b91c1c; border: 1px solid #fca5a5; }
+</style>
+</head>
+<body>
+<div class="game">
+  <h1>💎 Treasure Hunt</h1>
+  <p class="subtitle">Plan your moves first, then press Run. Win only if the last move lands on 💎.</p>
+  <div id="phaseBadge">Phase: Planning</div>
+
+  <!-- The board itself (requirement 17). Cells are rendered by JS. -->
+  <div id="boardWrap">
+    <div id="board"></div>
+    <div id="bumpMsg">Bump!</div>
+  </div>
+
+  <!-- Separate block below the board: the planned path as arrow symbols (requirement 6) -->
+  <div id="pathPanel">
+    <h2>Your path</h2>
+    <div id="pathRow"></div>
+    <div id="moveCount">Moves: 0</div>   <!-- requirement 8, e.g. "Moves: 5" -->
+  </div>
+
+  <!-- Planning buttons (requirement 4) + undo/clear/run/new game -->
+  <div class="controls">
+    <button id="upBtn" type="button">↑ Up</button>
+    <button id="downBtn" type="button">↓ Down</button>
+    <button id="leftBtn" type="button">← Left</button>
+    <button id="rightBtn" type="button">→ Right</button>
+    <button id="undoBtn" type="button">Undo last move</button>   <!-- requirement 7 -->
+    <button id="clearBtn" type="button">Clear path</button>      <!-- requirement 7 -->
+    <button id="runBtn" type="button">▶ Run</button>             <!-- requirement 9 -->
+    <button id="newGameBtn" type="button">🔄 New game</button>   <!-- requirement 16 -->
+  </div>
+
+  <div id="resultMsg"></div>
+</div>
+
+<script>
+(() => {
+  'use strict';
+
+  /* ================= Constants ================= */
+  const SIZE = 4;                    // requirement 1: the board is 4x4
+  const START = { row: 1, col: 1 };  // requirement 1: player starts top-left (1-based)
+  const STEP_MS = 400;               // requirement 9: about 400 ms per animated step
+
+  // Movement vectors + the arrow symbol shown in "Your path" (requirement 6)
+  const DIRECTIONS = {
+    up:    { dr: -1, dc:  0, arrow: '↑' },
+    down:  { dr:  1, dc:  0, arrow: '↓' },
+    left:  { dr:  0, dc: -1, arrow: '←' },
+    right: { dr:  0, dc:  1, arrow: '→' }
+  };
+
+  /* ================= Game state ================= */
+  const state = {
+    treasure: null,              // {row, col} — never the start cell (requirement 2)
+    path: [],                    // planned direction keys built during PLANNING phase
+    phase: 'planning',           // 'planning' | 'running' | 'result' (requirement 3)
+    player: { ...START },        // position of 🧍 currently drawn on the board
+    steppedOnTreasure: false,    // true if any step landed on 💎 before the end (requirement 14)
+    runTimer: null               // pending setTimeout during a run, so New game can cancel it
+  };
+
+  /* ================= DOM references ================= */
+  const boardEl     = document.getElementById('board');
+  const bumpEl      = document.getElementById('bumpMsg');
+  const pathRowEl   = document.getElementById('pathRow');
+  const moveCountEl = document.getElementById('moveCount');
+  const resultEl    = document.getElementById('resultMsg');
+  const phaseEl     = document.getElementById('phaseBadge');
+
+  const dirButtons = {
+    up:    document.getElementById('upBtn'),
+    down:  document.getElementById('downBtn'),
+    left:  document.getElementById('leftBtn'),
+    right: document.getElementById('rightBtn')
+  };
+  const undoBtn    = document.getElementById('undoBtn');
+  const clearBtn   = document.getElementById('clearBtn');
+  const runBtn     = document.getElementById('runBtn');
+  const newGameBtn = document.getElementById('newGameBtn');
+
+  /* ================= Rendering ================= */
+
+  // Draws the 4x4 grid: 💎 on the treasure cell, 🧍 at the player's position.
+  // The planned path is NEVER drawn here (requirement 5) — only in "Your path".
+  function renderBoard() {
+    boardEl.innerHTML = '';
+    for (let r = 1; r <= SIZE; r++) {
+      for (let c = 1; c <= SIZE; c++) {
+        const cell = document.createElement('div');
+        cell.className = 'cell';
+        let content = '';
+        if (state.treasure && r === state.treasure.row && c === state.treasure.col) content += '💎';
+        if (r === state.player.row && c === state.player.col) content += '🧍';
+        cell.textContent = content;
+        boardEl.appendChild(cell);
+      }
+    }
+  }
+
+  // Draws the planned path as a row of arrows in the separate block below the board.
+  // highlightIndex: index of the arrow currently being executed during RUN (-1 = none, requirement 10)
+  function renderPath(highlightIndex) {
+    if (highlightIndex === undefined) highlightIndex = -1;
+    pathRowEl.innerHTML = '';
+    if (state.path.length === 0) {
+      const empty = document.createElement('span');
+      empty.className = 'empty';
+      empty.textContent = '(no moves yet)';   // requirement 6: text shown when the path is empty
+      pathRowEl.appendChild(empty);
+      return;
+    }
+    state.path.forEach((dir, i) => {
+      if (i > 0) pathRowEl.appendChild(document.createTextNode(' ')); // real space between arrows
+      const span = document.createElement('span');
+      span.className = 'arrow' + (i === highlightIndex ? ' current' : '');
+      span.textContent = DIRECTIONS[dir].arrow;
+      pathRowEl.appendChild(span);
+    });
+  }
+
+  // Requirement 8: shows the number of planned moves, e.g. "Moves: 5"
+  function renderMoves() {
+    moveCountEl.textContent = 'Moves: ' + state.path.length;
+  }
+
+  // Enables/disables buttons according to the current phase.
+  // During RUN every planning button and Run itself is disabled (requirement 11);
+  // New game is locked too, so a run can never be interrupted mid-step.
+  function updateControls() {
+    const planning = state.phase === 'planning';
+    Object.keys(dirButtons).forEach(k => { dirButtons[k].disabled = !planning; });
+    undoBtn.disabled  = !planning;
+    clearBtn.disabled = !planning;
+    runBtn.disabled   = !planning;
+    newGameBtn.disabled = state.phase === 'running';
+  }
+
+  function setPhaseLabel() {
+    const label = state.phase === 'planning' ? 'Planning'
+                : state.phase === 'running'  ? 'Running…'
+                : 'Result';
+    phaseEl.textContent = 'Phase: ' + label;
+  }
+
+  /* ================= PLANNING phase ================= */
+
+  // Adds one move to the plan. Called by the four buttons AND the arrow keys (requirement 4).
+  // Ignored unless we are in the PLANNING phase — the player does not move during planning (requirement 5).
+  function planMove(dir) {
+    if (state.phase !== 'planning') return;
+    state.path.push(dir);          // every new move appends one arrow to the row below the board
+    renderPath();
+    renderMoves();
+  }
+
+  function undoMove() {            // requirement 7: removes the last arrow
+    if (state.phase !== 'planning') return;
+    state.path.pop();
+    renderPath();
+    renderMoves();
+  }
+
+  function clearPath() {           // requirement 7: removes all arrows
+    if (state.phase !== 'planning') return;
+    state.path = [];
+    renderPath();
+    renderMoves();
+  }
+
+  /* ================= RUN phase ================= */
+
+  // Requirement 9: the Run button executes the path step by step with animation.
+  function runPath() {
+    if (state.phase !== 'planning') return;
+    state.phase = 'running';
+    state.steppedOnTreasure = false;
+    state.player = { ...START };       // the runner always starts at row 1, column 1
+    renderBoard();
+    setPhaseLabel();
+    updateControls();                  // requirement 11: disable planning + Run while running
+
+    if (state.path.length === 0) {     // nothing to animate -> instant failure (requirement 15)
+      finishRun('empty path');
+      return;
+    }
+    state.runTimer = setTimeout(() => executeStep(0), STEP_MS);
+  }
+
+  // Executes one planned move, animates the player, then schedules the next step.
+  function executeStep(i) {
+    if (state.phase !== 'running') return;   // safety: a cancelled run must not continue
+    state.runTimer = null;
+    hideBump();                              // clear the previous step's bump message
+
+    const dir = state.path[i];
+    renderPath(i);                           // requirement 10: highlight the arrow being executed
+
+    const targetRow = state.player.row + DIRECTIONS[dir].dr;
+    const targetCol = state.player.col + DIRECTIONS[dir].dc;
+
+    const onBoard = targetRow >= 1 && targetRow <= SIZE && targetCol >= 1 && targetCol <= SIZE;
+    if (!onBoard) {
+      // Requirement 12: a move leaving the board is a "bump" — the player stays in place,
+      // a short "Bump!" message is shown, and the run simply continues with the next move.
+      showBump();
+    } else {
+      state.player = { row: targetRow, col: targetCol };
+      renderBoard();
+      // Remember touching 💎 so the right failure reason can be chosen later (requirement 14).
+      if (targetRow === state.treasure.row && targetCol === state.treasure.col) {
+        state.steppedOnTreasure = true;
+      }
+    }
+
+    const next = i + 1;
+    if (next < state.path.length) {
+      state.runTimer = setTimeout(() => executeStep(next), STEP_MS);
+    } else {
+      // Wait one more step-length so the final position (and a bump on the last move)
+      // is visible, then decide the result (requirements 13–15).
+      state.runTimer = setTimeout(() => finishRun(), STEP_MS);
+    }
+  }
+
+  function showBump() { bumpEl.style.display = 'block'; }
+  function hideBump() { bumpEl.style.display = 'none'; }
+
+  /* ================= Result (requirements 13–15) ================= */
+
+  // Called with a reason string for the empty-path case, or with no argument after the last step.
+  function finishRun(reason) {
+    hideBump();
+    state.phase = 'result';
+    setPhaseLabel();
+    updateControls();          // only New game stays enabled afterwards
+
+    const t = state.treasure;
+    const p = state.player;
+    let cls, text;
+
+    if (reason === 'empty path') {
+      cls = 'fail';
+      text = 'Failed — empty path. No moves were planned, so the player stayed at row 1, column 1.';
+    } else if (p.row === t.row && p.col === t.col) {
+      // Requirement 13: WIN only when standing on 💎 after the LAST move of the path.
+      cls = 'success';
+      text = 'Success! You ended on the treasure at row ' + t.row + ', column ' + t.col + '.';
+    } else if (state.steppedOnTreasure) {
+      // Requirement 14: stepping on 💎 earlier does not count.
+      cls = 'fail';
+      text = 'Failed — passed the treasure too early but did not end on it. ' +
+             'You ended at row ' + p.row + ', column ' + p.col +
+             '; the treasure is at row ' + t.row + ', column ' + t.col + '.';
+    } else {
+      cls = 'fail';
+      text = 'Failed — ended on the wrong cell. You ended at row ' + p.row + ', column ' + p.col +
+             '; the treasure is at row ' + t.row + ', column ' + t.col + '.';
+    }
+
+    resultEl.className = cls;       // applies the colored style from CSS
+    resultEl.textContent = text;    // all coordinates are 1-based row/column
+  }
+
+  /* ================= New game (requirement 16) ================= */
+
+  function newGame() {
+    if (state.runTimer !== null) { clearTimeout(state.runTimer); state.runTimer = null; }
+
+    // Requirement 2: random treasure cell, never the start cell.
+    const cells = [];
+    for (let r = 1; r <= SIZE; r++) {
+      for (let c = 1; c <= SIZE; c++) {
+        if (!(r === START.row && c === START.col)) cells.push({ row: r, col: c });
+      }
+    }
+    state.treasure = cells[Math.floor(Math.random() * cells.length)];
+
+    // Requirement 16: player back at start, path cleared.
+    state.path = [];
+    state.phase = 'planning';
+    state.player = { ...START };
+    state.steppedOnTreasure = false;
+
+    resultEl.className = '';        // hide any previous result message
+    resultEl.textContent = '';
+    hideBump();
+    setPhaseLabel();
+    updateControls();
+    renderBoard();
+    renderPath();
+    renderMoves();
+  }
+
+  /* ================= Wiring ================= */
+
+  dirButtons.up.addEventListener('click',    () => planMove('up'));
+  dirButtons.down.addEventListener('click',  () => planMove('down'));
+  dirButtons.left.addEventListener('click',  () => planMove('left'));
+  dirButtons.right.addEventListener('click', () => planMove('right'));
+  undoBtn.addEventListener('click', undoMove);
+  clearBtn.addEventListener('click', clearPath);
+  runBtn.addEventListener('click', runPath);
+  newGameBtn.addEventListener('click', newGame);
+
+  // Requirement 4: the keyboard arrow keys do the same thing as the four buttons.
+  const KEY_TO_DIR = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right' };
+  document.addEventListener('keydown', (e) => {
+    const dir = KEY_TO_DIR[e.key];
+    if (!dir) return;
+    e.preventDefault();      // stop arrow keys from scrolling the page
+    planMove(dir);           // ignored outside the planning phase, so this is safe anytime
+  });
+
+  // Exposed for debugging/automated tests only; the UI itself does not use it.
+  window.__treasureGame = { state: state, renderBoard: renderBoard };
+
+  newGame();   // set up the first game
+})();
+</script>
+</body>
+</html>

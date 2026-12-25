@@ -88,27 +88,27 @@
     <tbody>
       <tr><td>Treasure game (17)</td>
         <td class="win"><a class="g" href="games/shootout/qwen4-treasure/">17</a> · <a class="g" href="games/shootout/qwen4-r2-treasure/">17</a> · <a class="g" href="games/shootout/qwen4-r3-treasure/">17</a><small>8 min</small></td>
-        <td><a class="g" href="games/shootout/qwen4-llama-treasure/">17</a><small>16 min</small></td>
+        <td><a class="g" href="games/shootout/qwen4-llama-treasure/">17</a> · <a class="g" href="games/shootout/qwen4-llama-tuned-treasure/">17</a> · <a class="g" href="games/shootout/qwen4-llama-tuned-r2-treasure/">17</a><small>16–32 min</small></td>
         <td><a class="g" href="games/shootout/cascade3-treasure/">17</a> · <a class="b" href="games/shootout/cascade3-r2-treasure/">5</a> · <a class="m" href="games/shootout/cascade3-r3-treasure/">15</a><small>28–45 min</small></td>
         <td><a class="m" href="games/shootout/inkling-treasure/">15</a><small>60 min limit</small></td>
         <td><a class="g" href="games/shootout/ornith-treasure/">17</a><small>22 min</small></td>
         <td><a class="b" href="games/shootout/dory-treasure/">8</a><small>8 min<br>16 after "New game"</small></td></tr>
       <tr><td>Expense bug fix (18)</td>
         <td class="win"><a class="g" href="games/shootout/qwen4-expense/">17</a> · <a class="g" href="games/shootout/qwen4-r2-expense/">18</a> · <a class="g" href="games/shootout/qwen4-r3-expense/">17</a><small>3 min</small></td>
-        <td><a class="g" href="games/shootout/qwen4-llama-expense/">17</a><small>11 min</small></td>
+        <td><a class="g" href="games/shootout/qwen4-llama-expense/">17</a> · <a class="g" href="games/shootout/qwen4-llama-tuned-expense/">17</a> · <a class="g" href="games/shootout/qwen4-llama-tuned-r2-expense/">17</a><small>8–12 min</small></td>
         <td><a class="b" href="games/shootout/cascade3-expense/">3</a> · <a class="g" href="games/shootout/cascade3-r2-expense/">18</a> · <a class="g" href="games/shootout/cascade3-r3-expense/">18</a><small>34–45 min</small></td>
         <td><a class="g" href="games/shootout/inkling-expense/">17</a><small>26 min</small></td>
         <td><a class="m" href="games/shootout/ornith-expense/">16</a><small>45 min limit</small></td>
         <td><a class="b" href="games/shootout/dory-expense/">10</a><small>45 min limit</small></td></tr>
       <tr><td>Spreadsheet (22)</td>
         <td class="win"><a class="g" href="games/shootout/qwen4-sheet/">22</a><small>7 min</small></td>
-        <td><a class="g" href="games/shootout/qwen4-llama-sheet/">22</a><small>24 min</small></td>
+        <td><a class="g" href="games/shootout/qwen4-llama-sheet/">22</a> · <a class="g" href="games/shootout/qwen4-llama-tuned-sheet/">22</a><small>24 min · limit</small></td>
         <td><span class="b">0</span><small>no file</small></td>
         <td class="n">–</td><td class="n">–</td>
         <td><a class="b" href="games/shootout/dory-sheet/">4</a><small>45 min limit</small></td></tr>
       <tr><td>3D pagoda (16)</td>
         <td class="win"><a class="g" href="games/shootout/qwen4-pagoda/">16</a><small>20 min</small></td>
-        <td><a class="g" href="games/shootout/qwen4-llama-pagoda/">16</a><small>20 min</small></td>
+        <td><a class="g" href="games/shootout/qwen4-llama-pagoda/">16</a> · <a class="m" href="games/shootout/qwen4-llama-tuned-pagoda/">12</a><small>20–24 min<br>12 = gap in our test</small></td>
         <td class="n">–</td>
         <td><a class="g" href="games/shootout/inkling-pagoda/">16</a><small>60 min limit</small></td>
         <td class="n">–</td><td class="n">–</td></tr>
@@ -119,10 +119,10 @@
         <td class="n">no vision</td><td class="n">no vision</td></tr>
       <tr><td>Writing speed</td>
         <td class="win"><b>65–75</b><small>tok/s</small></td>
-        <td>~36<small>tok/s</small></td><td>37–40<small>tok/s</small></td><td>15–17<small>tok/s</small></td><td>45–48<small>tok/s</small></td>
+        <td>28–36<small>tok/s</small></td><td>37–40<small>tok/s</small></td><td>15–17<small>tok/s</small></td><td>45–48<small>tok/s</small></td>
         <td>52<small>tok/s at 2 loops (82 at 1)</small></td></tr>
       <tr><td>Wait before answer, 47K prompt</td>
-        <td class="win"><b>26 s</b></td><td class="n">–</td><td>84 s</td><td>315 s</td><td>260 s</td><td>39 s</td></tr>
+        <td class="win"><b>26 s</b></td><td>58–125 s</td><td>84 s</td><td>315 s</td><td>260 s</td><td>39 s</td></tr>
     </tbody>
   </table>
   </div>
@@ -130,7 +130,7 @@
 
   <ul class="verdict">
     <li><b>Qwen4 on Strata stays.</b> The only model that finished every task by itself, every time, and the fastest.</li>
-    <li><b>The engine matters as much as the model.</b> The same Qwen4 on llama.cpp scores the same but takes about 2–3.5× longer on the text tasks.</li>
+    <li><b>The engine matters as much as the model.</b> The same Qwen4 builds equally good apps on llama.cpp, but Strata writes the same amount about 2× faster.</li>
     <li><b>Cascade-3</b> can reach full marks, but not reliably, and its finished runs took about 3.5–13× longer.</li>
     <li><b>Dory 2.0 (4B)</b> reasons well for its size and nearly got the small game right, but failed the two bigger coding tasks; it is faster than Qwen only at its lowest setting.</li>
   </ul>

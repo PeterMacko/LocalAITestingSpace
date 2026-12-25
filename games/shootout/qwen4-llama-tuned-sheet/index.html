@@ -1,0 +1,576 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Mini Spreadsheet</title>
+<style>
+  /* ---------- basic page / table styling ---------- */
+  body { font-family: system-ui, sans-serif; margin: 24px; color: #222; }
+  h1 { font-size: 18px; margin: 0 0 4px; }
+  p.hint { color: #777; font-size: 13px; margin: 0 0 12px; }
+  table { border-collapse: collapse; }
+  th { background: #f2f2f2; border: 1px solid #ccc; padding: 4px 10px; font-weight: 600; }
+  td.cell {
+    border: 1px solid #ccc;
+    min-width: 76px; height: 26px;
+    padding: 2px 6px;
+    cursor: text;
+    user-select: none;          /* clicking should start editing, not select text */
+    white-space: pre;           /* show text exactly as typed */
+    overflow: hidden;
+  }
+  td.cell.editing { padding: 0; }
+  input.editor {
+    width: 100%; box-sizing: border-box;
+    border: none; outline: 2px solid #4a90d9;
+    font: inherit; padding: 2px 6px; height: 100%;
+  }
+</style>
+</head>
+<body>
+
+<h1>Mini Spreadsheet</h1>
+<p class="hint">Click a cell and type. Raw formulas (starting with “=”) are shown while editing; computed values otherwise. Enter or clicking away commits; Esc cancels.</p>
+
+<table id="sheet" aria-label="spreadsheet"></table>
+
+<script>
+"use strict";
+
+/* =====================================================================
+   Mini spreadsheet — single file, no external libraries.
+
+   Architecture:
+   - rawMap:   ref -> raw string exactly as typed (only non-empty entries)
+   - every change triggers a FULL recompute of all 96 cells (cheap at this
+     size) which satisfies "changing any cell immediately recomputes every
+     dependent cell" and also restores normal values after a cycle is removed.
+   - Cycles are detected STRUCTURALLY before evaluation (dependency graph
+     built from successfully-parsed formulas), so a cell in/depending on a
+     cycle always shows "#CYCLE!" regardless of evaluation order or other
+     errors it might contain.
+   ===================================================================== */
+
+/* ---------- constants ---------- */
+const COLS = ['A','B','C','D','E','F','G','H'];   // 8 columns
+const N_ROWS = 12;                                // 12 rows
+const LS_KEY = 'sheet-v1';                        // localStorage key (req. 13)
+const FUNC_NAMES = ['SUM', 'AVG', 'MIN', 'MAX'];  // req. 6, case-insensitive
+
+// All 96 grid references, e.g. "A1" .. "H12".
+const ALL_REFS = [];
+for (let r = 1; r <= N_ROWS; r++)
+  for (const c of COLS) ALL_REFS.push(c + r);
+
+/* ---------- state ---------- */
+let rawMap = {};          // ref -> raw content string (non-empty only)
+let valueCache = {};      // ref -> evaluated value {kind, v}   (one recompute pass)
+let evaluating = new Set(); // safety guard against infinite recursion
+let cycleAffected = new Set(); // refs that are in a cycle OR depend on one
+
+/* Value kinds produced by evaluation:
+   {kind:'empty'}            empty cell  (displays "", counts as 0 in arithmetic)
+   {kind:'num',  v:Number}   numeric value
+   {kind:'text', v:String}   text cell, shown as typed
+   {kind:'err',  v:String}   error string: #DIV/0! #VALUE! #ERROR! #CYCLE!
+*/
+
+/* =====================================================================
+   PARSER (recursive descent) for formula bodies (everything after "=").
+
+   Grammar:
+     expr   := term (('+'|'-') term)*
+     term   := unary (('*'|'/') unary)*
+     unary  := '-' unary | '+' unary | primary
+     primary:= number | cellref | '(' expr ')' | FUNC '(' [arg,...] ')'
+     arg    := 'ref:ref' (range, corners in any order) | expr
+
+   parseFormula returns {ok, deps}: deps are the cell references encountered;
+   they are only USED for cycle detection when ok === true, so syntactically
+   broken formulas (which display #ERROR!) never create dependency edges.
+   ===================================================================== */
+function parseFormula(src) {
+  const s = src;
+  let i = 0;
+  const deps = [];
+  const ws = () => { while (i < s.length && (s[i] === ' ' || s[i] === '\t')) i++; };
+  const fail = () => { throw new Error('syntax'); };
+
+  // Is this identifier a valid in-grid cell reference? (case-insensitive)
+  function gridRef(tok) {
+    const m = /^([A-Za-z])(\d+)$/.exec(tok);
+    if (!m) return null;
+    const colCh = m[1].toUpperCase();
+    if (colCh < 'A' || colCh > 'H') return null;      // e.g. I1 -> invalid
+    const row = parseInt(m[2], 10);
+    if (!(row >= 1 && row <= N_ROWS)) return null;    // e.g. A0, A13 -> invalid
+    return { ref: colCh + row, col: colCh.charCodeAt(0) - 65, row };
+  }
+
+  function parseExpr() {
+    let v = parseTerm();
+    for (;;) {
+      ws();
+      const c = s[i];
+      if (c === '+' || c === '-') { i++; v = { node: 'bin', op: c, l: v, r: parseTerm() }; }
+      else return v;
+    }
+  }
+
+  function parseTerm() {
+    let v = parseUnary();
+    for (;;) {
+      ws();
+      const c = s[i];
+      if (c === '*' || c === '/') { i++; v = { node: 'bin', op: c, l: v, r: parseUnary() }; }
+      else return v;
+    }
+  }
+
+  function parseUnary() {
+    ws();
+    if (s[i] === '-') { i++; return { node: 'neg', v: parseUnary() }; }
+    if (s[i] === '+') { i++; return parseUnary(); }
+    return parsePrimary();
+  }
+
+  function parseArg() {
+    ws();
+    const save = i;
+    // Try a range "ref : ref" first (corners may be in any order).
+    const m = /^[A-Za-z][A-Za-z0-9]*/.exec(s.slice(i));
+    if (m) {
+      const g1 = gridRef(m[0]);
+      if (g1) {
+        let j = i + m[0].length;
+        while (j < s.length && (s[j] === ' ' || s[j] === '\t')) j++;
+        if (s[j] === ':') {
+          i = j + 1; ws();
+          const m2 = /^[A-Za-z][A-Za-z0-9]*/.exec(s.slice(i));
+          if (!m2) fail();
+          const g2 = gridRef(m2[0]);
+          if (!g2) fail();
+          i += m2[0].length;
+          deps.push(g1.ref, g2.ref);
+          // Normalise corners and build the ref list row-major (top-to-bottom).
+          const c1 = Math.min(g1.col, g2.col), c2 = Math.max(g1.col, g2.col);
+          const r1 = Math.min(g1.row, g2.row), r2 = Math.max(g1.row, g2.row);
+          const refs = [];
+          for (let rr = r1; rr <= r2; rr++)
+            for (let cc = c1; cc <= c2; cc++) refs.push(COLS[cc] + rr);
+          return { node: 'range', refs };
+        }
+      }
+    }
+    i = save;              // not a range -> ordinary expression argument
+    return parseExpr();
+  }
+
+  function parsePrimary() {
+    ws();
+    if (i >= s.length) fail();
+    const c = s[i];
+
+    if (c === '(') {                       // parenthesised sub-expression
+      i++;
+      const v = parseExpr();
+      ws();
+      if (s[i] !== ')') fail();
+      i++;
+      return v;
+    }
+
+    if ((c >= '0' && c <= '9') || c === '.') {   // number literal
+      const m = /^(?:\d+(?:\.\d*)?|\.\d+)/.exec(s.slice(i));
+      if (!m) fail();
+      i += m[0].length;
+      return { node: 'num', v: parseFloat(m[0]) };
+    }
+
+    if (/[A-Za-z]/.test(c)) {              // identifier: function name or cell ref
+      const im = /^[A-Za-z][A-Za-z0-9]*/.exec(s.slice(i));
+      const tok = im[0];
+      i += tok.length;
+      const up = tok.toUpperCase();
+
+      if (FUNC_NAMES.includes(up)) {       // function call (names case-insensitive)
+        ws();
+        if (s[i] !== '(') fail();
+        i++;
+        const args = [];
+        ws();
+        if (s[i] === ')') {                // allow zero arguments: SUM() = 0 etc.
+          // no args
+        } else {
+          for (;;) {
+            args.push(parseArg());
+            ws();
+            if (s[i] === ',') { i++; continue; }
+            if (s[i] === ')') { i++; break; }
+            fail();
+          }
+        }
+        return { node: 'func', name: up, args };
+      }
+
+      const g = gridRef(tok);              // plain cell reference
+      if (!g) fail();                      // e.g. FOO, AB12, A0, I1, A13
+      deps.push(g.ref);
+      return { node: 'ref', ref: g.ref };
+    }
+
+    fail();                                // anything else is bad syntax
+  }
+
+  try {
+    const tree = parseExpr();
+    ws();
+    if (i < s.length) fail();              // trailing garbage -> bad syntax
+    return { ok: true, deps, tree };
+  } catch (e) {
+    return { ok: false, deps };
+  }
+}
+
+/* =====================================================================
+   EVALUATION
+   ===================================================================== */
+
+// Convert a cell value to a number for arithmetic (rule 7):
+// empty -> 0, text -> #VALUE!, errors pass through unchanged.
+function coerce(v) {
+  if (v.kind === 'err') return v;
+  if (v.kind === 'text') return { kind: 'err', v: '#VALUE!' };
+  if (v.kind === 'empty') return { kind: 'num', v: 0 };
+  return { kind: 'num', v: v.v };
+}
+
+function evalNode(node) {
+  switch (node.node) {
+    case 'num':
+      return { kind: 'num', v: node.v };
+
+    case 'ref':
+      return computeCell(node.ref);
+
+    case 'neg': {
+      const a = coerce(evalNode(node.v));
+      if (a.kind === 'err') return a;
+      return { kind: 'num', v: -a.v };
+    }
+
+    case 'bin': {
+      // Evaluate + coerce LEFT operand first so that, when several errors are
+      // involved, the first one in left-to-right order wins (rule 11).
+      const a = coerce(evalNode(node.l));
+      if (a.kind === 'err') return a;
+      const b = coerce(evalNode(node.r));
+      if (b.kind === 'err') return b;
+      switch (node.op) {
+        case '+': return { kind: 'num', v: a.v + b.v };
+        case '-': return { kind: 'num', v: a.v - b.v };
+        case '*': return { kind: 'num', v: a.v * b.v };
+        case '/':
+          if (b.v === 0) return { kind: 'err', v: '#DIV/0!' };   // rule 8
+          return { kind: 'num', v: a.v / b.v };
+      }
+      return { kind: 'err', v: '#ERROR!' };
+    }
+
+    case 'range':
+      // Ranges only occur inside function arguments; handled there.
+      return { kind: 'err', v: '#ERROR!' };
+
+    case 'func': {
+      const nums = [];
+      for (const arg of node.args) {
+        if (arg.node === 'range') {
+          // Inside a RANGE: errors propagate, text and empty cells are ignored.
+          for (const ref of arg.refs) {
+            const v = computeCell(ref);
+            if (v.kind === 'err') return v;             // first error wins
+            if (v.kind === 'num') nums.push(v.v);       // text/empty skipped
+          }
+        } else {
+          // Expression argument: normal arithmetic rules apply.
+          const n = coerce(evalNode(arg));
+          if (n.kind === 'err') return n;
+          nums.push(n.v);
+        }
+      }
+      switch (node.name) {
+        case 'SUM': { let t = 0; for (const x of nums) t += x; return { kind: 'num', v: t }; }
+        case 'AVG':
+          if (nums.length === 0) return { kind: 'err', v: '#DIV/0!' };  // rule 6
+          { let t = 0; for (const x of nums) t += x; return { kind: 'num', v: t / nums.length }; }
+        case 'MIN': return { kind: 'num', v: nums.length ? Math.min(...nums) : 0 }; // "nothing" = 0
+        case 'MAX': return { kind: 'num', v: nums.length ? Math.max(...nums) : 0 };
+      }
+      return { kind: 'err', v: '#ERROR!' };
+    }
+  }
+  return { kind: 'err', v: '#ERROR!' };
+}
+
+// Compute (and cache within the current pass) the value of one cell.
+function computeCell(ref) {
+  if (ref in valueCache) return valueCache[ref];
+  // Safety net: cycles are already excluded structurally, but never recurse forever.
+  if (evaluating.has(ref)) return { kind: 'err', v: '#CYCLE!' };
+
+  const raw = rawMap[ref];
+  let res;
+  if (raw === undefined || raw === '') {
+    res = { kind: 'empty' };                                   // rule 3
+  } else if (raw.charAt(0) === '=') {
+    evaluating.add(ref);
+    try {
+      const p = parseFormula(raw.slice(1));
+      res = p.ok ? evalNode(p.tree) : { kind: 'err', v: '#ERROR!' };   // rule 9
+    } finally {
+      evaluating.delete(ref);
+    }
+  } else {
+    // Plain literal: a plain number is numeric, everything else is text (rule 3).
+    const t = raw.trim();
+    if (/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/.test(t)) res = { kind: 'num', v: parseFloat(t) };
+    else res = { kind: 'text', v: raw };                        // shown exactly as typed
+  }
+  valueCache[ref] = res;
+  return res;
+}
+
+/* =====================================================================
+   CYCLE DETECTION (structural, order-independent — rules 10 & 12)
+
+   Build the dependency graph from formulas that PARSE successfully.
+   - inCycle: nodes that can reach themselves.
+   - affected: every node that can reach a cycle node -> shows "#CYCLE!".
+   ===================================================================== */
+function computeCycleInfo() {
+  const adj = {};                       // ref -> [deps]
+  for (const r of ALL_REFS) adj[r] = [];
+  for (const r of ALL_REFS) {
+    const raw = rawMap[r];
+    if (raw === undefined || raw.charAt(0) !== '=') continue;
+    const p = parseFormula(raw.slice(1));
+    if (p.ok) for (const d of p.deps) adj[r].push(d);
+  }
+
+  // Which nodes lie on a cycle? (node can reach itself)
+  const inCycle = new Set();
+  for (const r of ALL_REFS) {
+    const seen = new Set([r]);
+    const stack = [...adj[r]];
+    while (stack.length) {
+      const x = stack.pop();
+      if (x === r) { inCycle.add(r); break; }
+      if (seen.has(x)) continue;
+      seen.add(x);
+      for (const y of adj[x]) stack.push(y);
+    }
+  }
+
+  // Every cell that depends (directly or indirectly) on a cycle node.
+  const rev = {};
+  for (const r of ALL_REFS) rev[r] = [];
+  for (const r of ALL_REFS) for (const d of adj[r]) rev[d].push(r);
+
+  const affected = new Set(inCycle);
+  const stack = [...inCycle];
+  while (stack.length) {
+    const x = stack.pop();
+    for (const p of rev[x]) if (!affected.has(p)) { affected.add(p); stack.push(p); }
+  }
+  return affected;
+}
+
+/* =====================================================================
+   NUMBER FORMATTING (rule 4)
+   Integers print without decimals ("14"); other numbers are rounded to at
+   most 10 decimal places with trailing zeros removed (1/3 -> 0.3333333333,
+   0.1+0.2 -> 0.3).
+   ===================================================================== */
+function formatNumber(x) {
+  if (!Number.isFinite(x)) return String(x);
+  let r = Math.round(x * 1e10) / 1e10;          // round to <= 10 decimals
+  if (Object.is(r, -0)) r = 0;
+  if (Number.isInteger(r)) return String(r);    // "14", not "14.0"
+  let s = r.toFixed(10);
+  s = s.replace(/(\.[0-9]*[1-9])0+$/, '$1');    // strip trailing zeros
+  if (s.endsWith('.')) s = s.slice(0, -1);
+  return s;
+}
+
+/* ---------- displayed value of a cell (string) ---------- */
+function displayValue(ref) {
+  if (cycleAffected.has(ref)) return '#CYCLE!';       // rule 10
+  const v = computeCell(ref);
+  switch (v.kind) {
+    case 'empty': return '';
+    case 'num':   return formatNumber(v.v);
+    case 'text':  return v.v;                          // as typed
+    default:      return v.v;                          // error strings
+  }
+}
+
+/* =====================================================================
+   RECOMPUTE + RENDER
+   ===================================================================== */
+function recomputeAndRender() {
+  valueCache = {};
+  evaluating = new Set();
+  cycleAffected = computeCycleInfo();   // fresh every change -> cycles removed => normal again (rule 12)
+  renderAll();
+}
+
+const cellEls = {};                     // ref -> <td> element
+
+function renderAll() {
+  for (const ref of ALL_REFS) {
+    const td = cellEls[ref];
+    if (!td || editingRef === ref) continue;   // never overwrite the cell being edited
+    td.textContent = displayValue(ref);
+  }
+}
+
+/* =====================================================================
+   PERSISTENCE (rule 13)
+   ===================================================================== */
+function saveData() {
+  try { localStorage.setItem(LS_KEY, JSON.stringify(rawMap)); } catch (e) { /* ignore */ }
+}
+function loadData() {
+  try {
+    const d = JSON.parse(localStorage.getItem(LS_KEY) || '{}');
+    if (d && typeof d === 'object') {
+      for (const k of Object.keys(d)) {
+        const key = String(k).trim().toUpperCase();
+        if (/^[A-H](?:[1-9]|1[0-2])$/.test(key) && typeof d[k] === 'string') rawMap[key] = d[k];
+      }
+    }
+  } catch (e) { /* corrupted storage -> start empty */ }
+}
+
+/* =====================================================================
+   EDITING (rule 2): click a cell -> input shows RAW content; Enter or blur
+   commits; Esc cancels.
+   ===================================================================== */
+let editingRef = null;
+let editInput = null;
+
+function setRaw(ref, raw) {
+  if (raw === '' || raw === undefined || raw === null) delete rawMap[ref];
+  else rawMap[ref] = String(raw);
+  saveData();
+  recomputeAndRender();          // immediate recompute of everything (rule 12)
+}
+
+function startEdit(ref) {
+  if (editingRef === ref) return;
+  commitEdit();                  // commit any other open edit first
+  const td = cellEls[ref];
+  editingRef = ref;
+  td.textContent = '';
+  td.classList.add('editing');
+  const inp = document.createElement('input');
+  inp.className = 'editor';
+  inp.value = rawMap[ref] || ''; // show RAW content while editing
+  inp.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') { e.preventDefault(); commitEdit(); }
+    else if (e.key === 'Escape') { cancelEdit(); }
+  });
+  inp.addEventListener('blur', () => { if (editingRef === ref) commitEdit(); });
+  td.appendChild(inp);
+  editInput = inp;
+  inp.focus();
+  inp.select();
+}
+
+function commitEdit() {
+  if (!editingRef) return;
+  const ref = editingRef;
+  const val = editInput.value;
+  editingRef = null;
+  editInput = null;
+  setRaw(ref, val);              // Enter / leaving the cell commits (rule 2)
+}
+
+function cancelEdit() {
+  if (!editingRef) return;
+  editingRef = null;
+  editInput = null;
+  renderAll();
+}
+
+/* =====================================================================
+   BUILD THE GRID (rule 1): 8 columns A-H across the top, rows 1-12 on the left.
+   ===================================================================== */
+function buildTable() {
+  const table = document.getElementById('sheet');
+
+  const thead = document.createElement('thead');
+  const htr = document.createElement('tr');
+  const corner = document.createElement('th');
+  corner.className = 'corner';
+  htr.appendChild(corner);
+  for (const c of COLS) {
+    const th = document.createElement('th');
+    th.textContent = c;                 // column letters above the grid
+    htr.appendChild(th);
+  }
+  thead.appendChild(htr);
+  table.appendChild(thead);
+
+  const tbody = document.createElement('tbody');
+  for (let r = 1; r <= N_ROWS; r++) {
+    const tr = document.createElement('tr');
+    const th = document.createElement('th');
+    th.textContent = String(r);         // row numbers on the left
+    tr.appendChild(th);
+    for (const c of COLS) {
+      const ref = c + r;
+      const td = document.createElement('td');
+      td.className = 'cell';
+      td.dataset.ref = ref;
+      cellEls[ref] = td;
+      tr.appendChild(td);
+    }
+    tbody.appendChild(tr);
+  }
+  table.appendChild(tbody);
+
+  // One delegated click handler: clicking any cell starts editing it.
+  table.addEventListener('click', (e) => {
+    const td = e.target.closest('td.cell');
+    if (td) startEdit(td.dataset.ref);
+  });
+}
+
+/* =====================================================================
+   TEST API (rule 14) — references are case-insensitive.
+   ===================================================================== */
+function normRef(ref) { return String(ref).trim().toUpperCase(); }
+
+window.sheet = {
+  // Set raw content exactly as if the user typed it, then recompute.
+  set(ref, raw) { setRaw(normRef(ref), raw); },
+  // Displayed value as a STRING ("" for empty, "14", "#DIV/0!", ...).
+  get(ref) { return displayValue(normRef(ref)); },
+  // Raw content string ("").
+  raw(ref) { const r = normRef(ref); return rawMap[r] !== undefined ? rawMap[r] : ''; },
+  // Empty all cells and the saved data.
+  clear() {
+    rawMap = {};
+    try { localStorage.removeItem(LS_KEY); } catch (e) { /* ignore */ }
+    recomputeAndRender();
+  }
+};
+
+/* ---------- boot ---------- */
+loadData();          // restore saved raw contents (rule 13)
+buildTable();        // build the 8x12 grid with headers
+recomputeAndRender();// initial full evaluation + render
+</script>
+</body>
+</html>

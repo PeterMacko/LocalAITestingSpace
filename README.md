@@ -16,14 +16,14 @@ Local language models on an ordinary gaming laptop, driven by the [Hermes](https
 
 | Task (checks) | Qwen4 · Strata | Qwen4 · llama.cpp | Cascade-3 30B | Inkling 2 Mini | Ornith 1.5 35B | Dory 2.0 4B |
 |---|---|---|---|---|---|---|
-| Treasure game (17) | **17 · 17 · 17** | 17 | 17 · 5 · 15 | 15 | 17 | 8 |
-| Expense bug fix (18) | **17 · 18 · 17** | 17 | 3 · 18 · 18 | 17 | 16 | 10 |
-| Spreadsheet (22) | **22** | 22 | 0 | – | – | 4 |
-| 3D pagoda (16) | **16** | 16 | – | 16 | – | – |
+| Treasure game (17) | **17 · 17 · 17** | 17 · 17 · 17 | 17 · 5 · 15 | 15 | 17 | 8 |
+| Expense bug fix (18) | **17 · 18 · 17** | 17 · 17 · 17 | 3 · 18 · 18 | 17 | 16 | 10 |
+| Spreadsheet (22) | **22** | 22 · 22 | 0 | – | – | 4 |
+| 3D pagoda (16) | **16** | 16 · 12 (gap in our test) | – | 16 | – | – |
 | Camera (31 events) | **31/31**, 18 s each | – | no vision | 31/31, 103 s each | no vision | no vision |
-| Writing speed (tok/s) | **65–75** | ~36 | 37–40 | 15–17 | 45–48 | 52 (2 loops) |
+| Writing speed (tok/s) | **65–75** | 28–36 | 37–40 | 15–17 | 45–48 | 52 (2 loops) |
 
-**Qwen4-35B-A3B on the Strata engine stays the daily model**: the only one that finished every task by itself, every time, and the fastest. The same Qwen4 on llama.cpp scores the same but is about 2–3.5× slower on the text tasks, so the engine matters as much as the model. Times, footnotes, result folders and the review: [`games/shootout/`](games/shootout/).
+**Qwen4-35B-A3B on the Strata engine stays the daily model**: the only one that finished every task by itself, every time, and the fastest. The same Qwen4 builds equally good apps on llama.cpp, but Strata writes the same amount of text about 2× faster, so the engine matters as much as the model. Times, footnotes, result folders and the review: [`games/shootout/`](games/shootout/).
 
 ## Apps written by Qwen4
 

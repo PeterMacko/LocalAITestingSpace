@@ -1,0 +1,379 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Voxel Pagoda Viewer</title>
+<style>
+  /* Simple dark page so the canvas stands out. */
+  :root { color-scheme: dark; }
+  body {
+    margin: 0;
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    background: #12151c;
+    color: #dfe6ee;
+    font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+  h1 { font-size: 18px; font-weight: 600; letter-spacing: .4px; margin: 16px 0 12px; }
+  /* Req 9: canvas is at least 600x450 CSS pixels (we use 900x675). */
+  #scene {
+    width: 900px; height: 675px;
+    background: #12151c;
+    border-radius: 10px;
+    box-shadow: 0 4px 24px rgba(0,0,0,.5);
+    cursor: grab;
+    touch-action: none;           /* let pointer drags work on touch too */
+  }
+  #scene.dragging { cursor: grabbing; }
+  .controls { margin: 12px 0 24px; }
+  button {
+    font: inherit; padding: 8px 18px;
+    background: #232a38; color: #dfe6ee;
+    border: 1px solid #3a4558; border-radius: 8px; cursor: pointer;
+  }
+  button:hover { background: #2c3547; }
+</style>
+</head>
+<body>
+  <h1>Voxel Pagoda Viewer</h1>
+  <canvas id="scene" width="900" height="675" aria-label="3D voxel pagoda"></canvas>
+  <div class="controls">
+    <button id="resetView" type="button">Reset view</button>
+  </div>
+
+<script>
+'use strict';
+/* =====================================================================
+   Voxel Pagoda Viewer — one self-contained file, no external libraries.
+   Rendering: raw WebGL with a depth buffer, so occlusion is exact from
+   every viewing angle (req 7-8). Each voxel is a unit cube filling the
+   cell from (x,y,z) to (x+1,y+1,z+1); y is up.
+
+   Section map (numbered requirements):
+     Scene        -> reqs 1-6
+     Rendering    -> reqs 7-9
+     Camera/ctrls -> reqs 10-13
+     Test API     -> req 14
+   ===================================================================== */
+
+function main() {
+
+/* ---------------- Scene definition (reqs 1-6) ------------------------ */
+
+const GRAY  = '#888888';   // ground platform
+const RED   = '#c0392b';   // tier walls
+const GREEN = '#1e8449';   // roofs
+const GOLD  = '#f1c40f';   // spire
+
+function buildScene() {
+  const v = [];
+  // Req 1: gray ground slab, y=0, x,z = 0..8 (9x9).
+  for (let x = 0; x <= 8; x++)
+    for (let z = 0; z <= 8; z++)
+      v.push([x, 0, z, GRAY]);
+
+  // Helper: hollow square ring — border cells of the square lo..hi at height y.
+  const ring = (y, lo, hi) => {
+    for (let x = lo; x <= hi; x++)
+      for (let z = lo; z <= hi; z++)
+        if (x === lo || x === hi || z === lo || z === hi) v.push([x, y, z, RED]);
+  };
+
+  // Req 2: tier-1 walls, hollow 5x5 ring at y=1 and y=2 (x,z = 2..6).
+  ring(1, 2, 6);
+  ring(2, 2, 6);
+
+  // Req 3: roof 1, solid 7x7 green layer at y=3 (x,z = 1..7).
+  for (let x = 1; x <= 7; x++)
+    for (let z = 1; z <= 7; z++)
+      v.push([x, 3, z, GREEN]);
+
+  // Req 4: tier-2 walls, hollow 3x3 ring at y=4 and y=5 (x,z = 3..5).
+  ring(4, 3, 5);
+  ring(5, 3, 5);
+
+  // Req 5: roof 2, solid 5x5 green layer at y=6 (x,z = 2..6).
+  for (let x = 2; x <= 6; x++)
+    for (let z = 2; z <= 6; z++)
+      v.push([x, 6, z, GREEN]);
+
+  // Req 6: gold spire at x=4, z=4, y=7..9.
+  for (let y = 7; y <= 9; y++)
+    v.push([4, y, 4, GOLD]);
+
+  return v;   // 206 voxels total: 81 + 32 + 49 + 16 + 25 + 3
+}
+
+const SCENE = buildScene();
+// Occupancy lookup — used to skip interior cube faces (they are never
+// visible and would z-fight with the face of the neighboring voxel).
+const OCCUPIED = new Set(SCENE.map(p => p[0] + ',' + p[1] + ',' + p[2]));
+
+/* ---------------- WebGL setup (reqs 7-8) ----------------------------- */
+
+const canvas = document.getElementById('scene');
+const CSS_W = 900, CSS_H = 675;                  // Req 9: >= 600x450 CSS px
+
+// Render at device-pixel-ratio for crispness; the CSS size stays fixed,
+// and project() always reports coordinates in CSS pixels.
+const dpr = Math.max(1, window.devicePixelRatio || 1);
+canvas.width  = Math.round(CSS_W * dpr);
+canvas.height = Math.round(CSS_H * dpr);
+
+const gl = canvas.getContext('webgl', { antialias: true, alpha: false });
+if (!gl) {
+  const p = document.createElement('p');
+  p.textContent = 'WebGL is not available in this browser.';
+  document.body.replaceChildren(p);
+  return;
+}
+
+const VERT_SRC = `
+attribute vec3 aPos;
+attribute vec3 aColor;
+uniform mat4 uView;
+uniform mat4 uProj;
+varying vec3 vColor;
+void main() {
+  gl_Position = uProj * uView * vec4(aPos, 1.0);
+  vColor = aColor;
+}`;
+
+const FRAG_SRC = `
+precision mediump float;
+varying vec3 vColor;
+void main() { gl_FragColor = vec4(vColor, 1.0); }`;
+
+function compile(type, src) {
+  const s = gl.createShader(type);
+  gl.shaderSource(s, src);
+  gl.compileShader(s);
+  if (!gl.getShaderParameter(s, gl.COMPILE_STATUS))
+    throw new Error('Shader error: ' + gl.getShaderInfoLog(s));
+  return s;
+}
+
+const program = gl.createProgram();
+gl.attachShader(program, compile(gl.VERTEX_SHADER, VERT_SRC));
+gl.attachShader(program, compile(gl.FRAGMENT_SHADER, FRAG_SRC));
+gl.linkProgram(program);
+if (!gl.getProgramParameter(program, gl.LINK_STATUS))
+  throw new Error('Link error: ' + gl.getProgramInfoLog(program));
+gl.useProgram(program);
+
+const locPos  = gl.getAttribLocation(program, 'aPos');
+const locColor = gl.getAttribLocation(program, 'aColor');
+const locView = gl.getUniformLocation(program, 'uView');
+const locProj = gl.getUniformLocation(program, 'uProj');
+
+// Face table. Req 7: top face keeps the voxel's own color (shade 1.0);
+// the four side faces use two different darker shades — faces pointing
+// along x get one shade, faces pointing along z another — so the two
+// side directions visible at any angle read differently.
+const FACES = [
+  { d: [ 0,  1, 0], shade: 1.00, c: [[0,1,0],[1,1,0],[1,1,1],[0,1,1]] }, // top   (+y)
+  { d: [ 0, -1, 0], shade: 0.35, c: [[0,0,0],[0,0,1],[1,0,1],[1,0,0]] }, // bottom (-y)
+  { d: [ 1,  0, 0], shade: 0.72, c: [[1,0,0],[1,1,0],[1,1,1],[1,0,1]] }, // +x side
+  { d: [-1,  0, 0], shade: 0.72, c: [[0,0,0],[0,0,1],[0,1,1],[0,1,0]] }, // -x side
+  { d: [ 0,  0, 1], shade: 0.48, c: [[0,0,1],[0,1,1],[1,1,1],[1,0,1]] }, // +z side
+  { d: [ 0,  0,-1], shade: 0.48, c: [[0,0,0],[1,0,0],[1,1,0],[0,1,0]] }  // -z side
+];
+
+function hexToRgb(h) {
+  const n = parseInt(h.slice(1), 16);
+  return [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255];
+}
+
+// Build one interleaved vertex buffer: position (3 floats) + color (3 floats).
+function buildGeometry() {
+  const data = [];
+  for (const [x, y, z, hex] of SCENE) {
+    const rgb = hexToRgb(hex);
+    for (const f of FACES) {
+      // Skip faces glued to a neighbor voxel (never visible; avoids z-fighting).
+      if (OCCUPIED.has((x + f.d[0]) + ',' + (y + f.d[1]) + ',' + (z + f.d[2]))) continue;
+      const r = rgb[0] * f.shade, g = rgb[1] * f.shade, b = rgb[2] * f.shade;
+      // Emit the quad as two triangles: 0-1-2 and 0-2-3.
+      for (const i of [0, 1, 2, 0, 2, 3]) {
+        const c = f.c[i];
+        data.push(x + c[0], y + c[1], z + c[2], r, g, b);
+      }
+    }
+  }
+  return new Float32Array(data);
+}
+
+const vertCount = buildGeometry().length / 6;
+gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+gl.bufferData(gl.ARRAY_BUFFER, buildGeometry(), gl.STATIC_DRAW);
+gl.enableVertexAttribArray(locPos);
+gl.vertexAttribPointer(locPos, 3, gl.FLOAT, false, 24, 0);
+gl.enableVertexAttribArray(locColor);
+gl.vertexAttribPointer(locColor, 3, gl.FLOAT, false, 24, 12);
+
+// Depth testing gives exact occlusion from every angle (req 8). Back-face
+// culling is left off; the depth buffer handles everything.
+gl.enable(gl.DEPTH_TEST);
+gl.depthFunc(gl.LEQUAL);
+gl.clearColor(0x12 / 255, 0x15 / 255, 0x1c / 255, 1);
+
+/* ---------------- Camera and projection math (req 10) ---------------- */
+
+// The camera orbits the center of the pagoda's bounding box:
+// x in [0,9], y in [0,10], z in [0,9]  ->  center (4.5, 5, 4.5).
+const TARGET = [4.5, 5, 4.5];
+const CAM_DIST = 60;       // orthographic camera distance (size comes from zoom)
+// Orthographic half-height at zoom 1. The bounding radius of the scene is
+// ~8.1 world units, so any half-height >= 8.1 keeps the whole pagoda framed
+// at every orbit angle with zoom 1.
+const BASE_HALF_H = 8.6;
+
+function lookAt(eye, center, up) {
+  // forward = normalize(center - eye)
+  let fx = center[0] - eye[0], fy = center[1] - eye[1], fz = center[2] - eye[2];
+  const fl = Math.hypot(fx, fy, fz); fx /= fl; fy /= fl; fz /= fl;
+  // side = normalize(forward x up)
+  let sx = fy * up[2] - fz * up[1], sy = fz * up[0] - fx * up[2], sz = fx * up[1] - fy * up[0];
+  const sl = Math.hypot(sx, sy, sz); sx /= sl; sy /= sl; sz /= sl;
+  // recomputed up = side x forward
+  const ux = sy * fz - sz * fy, uy = sz * fx - sx * fz, uz = sx * fy - sy * fx;
+  // column-major matrix
+  return [
+    sx, ux, -fx, 0,
+    sy, uy, -fy, 0,
+    sz, uz, -fz, 0,
+    -(sx * eye[0] + sy * eye[1] + sz * eye[2]),
+    -(ux * eye[0] + uy * eye[1] + uz * eye[2]),
+     (fx * eye[0] + fy * eye[1] + fz * eye[2]),
+    1
+  ];
+}
+
+function ortho(l, r, b, t, n, f) {
+  return [
+    2 / (r - l), 0,          0,          0,
+    0,          2 / (t - b), 0,          0,
+    0,          0,          -2 / (f - n), 0,
+    -(r + l) / (r - l), -(t + b) / (t - b), -(f + n) / (f - n), 1
+  ];
+}
+
+function transformPoint(m, p) {
+  return [
+    m[0] * p[0] + m[4] * p[1] + m[8]  * p[2] + m[12],
+    m[1] * p[0] + m[5] * p[1] + m[9]  * p[2] + m[13],
+    m[2] * p[0] + m[6] * p[1] + m[10] * p[2] + m[14],
+    m[3] * p[0] + m[7] * p[1] + m[11] * p[2] + m[15]
+  ];
+}
+
+// Current camera state — defaults per req 10: yaw 45 deg, pitch 30 deg, zoom 1.
+let yaw = 45, pitch = 30, zoom = 1;
+
+function currentMatrices() {
+  const yR = yaw * Math.PI / 180;
+  const pR = pitch * Math.PI / 180;
+  // Eye position: orbit around TARGET at CAM_DIST, elevation = pitch.
+  const eye = [
+    TARGET[0] + CAM_DIST * Math.cos(pR) * Math.sin(yR),
+    TARGET[1] + CAM_DIST * Math.sin(pR),
+    TARGET[2] + CAM_DIST * Math.cos(pR) * Math.cos(yR)
+  ];
+  const view = lookAt(eye, TARGET, [0, 1, 0]);
+  // Ortho frustum: half-height shrinks as zoom grows, so screen size is
+  // exactly proportional to zoom (req 12: zoom 2 => twice as large).
+  const h = BASE_HALF_H / zoom;
+  const w = h * (CSS_W / CSS_H);
+  const proj = ortho(-w, w, -h, h, 1, CAM_DIST * 2 + 40);
+  return { view, proj };
+}
+
+/* ---------------- Render loop (reqs 7-9) ------------------------------ */
+
+function render() {
+  const { view, proj } = currentMatrices();
+  gl.viewport(0, 0, canvas.width, canvas.height);
+  gl.uniformMatrix4fv(locView, false, view);
+  gl.uniformMatrix4fv(locProj, false, proj);
+  gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+  gl.drawArrays(gl.TRIANGLES, 0, vertCount);
+}
+
+/* ---------------- Camera controls (reqs 11-13) ------------------------ */
+
+const clampPitch = p => Math.min(85, Math.max(5, p));   // req 11: pitch 5..85 deg
+const clampZoom  = z => Math.min(4, Math.max(0.3, z));  // req 12: zoom 0.3..4
+
+// Drag to orbit: horizontal drag changes yaw, vertical drag changes pitch.
+let dragging = false, lastX = 0, lastY = 0;
+
+canvas.addEventListener('pointerdown', e => {
+  if (e.pointerType === 'mouse' && e.button !== 0) return;   // left button only
+  dragging = true;
+  lastX = e.clientX; lastY = e.clientY;
+  try { canvas.setPointerCapture(e.pointerId); } catch (_) {}
+  canvas.classList.add('dragging');
+});
+
+canvas.addEventListener('pointermove', e => {
+  if (!dragging) return;
+  const dx = e.clientX - lastX, dy = e.clientY - lastY;
+  lastX = e.clientX; lastY = e.clientY;
+  yaw += dx * 0.4;                       // degrees per pixel dragged
+  pitch = clampPitch(pitch - dy * 0.35); // drag up => look more from above
+  render();
+});
+
+const endDrag = () => { dragging = false; canvas.classList.remove('dragging'); };
+canvas.addEventListener('pointerup', endDrag);
+canvas.addEventListener('pointercancel', endDrag);
+
+// Mouse wheel zooms in/out (scroll down = zoom out).
+canvas.addEventListener('wheel', e => {
+  e.preventDefault();
+  let dy = e.deltaY;
+  if (e.deltaMode === 1) dy *= 32;       // normalize "lines" mode to pixels
+  zoom = clampZoom(zoom * Math.exp(-dy * 0.0012));
+  render();
+}, { passive: false });
+
+// Shared setter used by the Reset button and the test API (reqs 13-14).
+function setView(yawDeg, pitchDeg, zoomFactor) {
+  if (Number.isFinite(+yawDeg))    yaw   = +yawDeg;      // yaw is unclamped
+  if (Number.isFinite(+pitchDeg))  pitch = clampPitch(+pitchDeg);
+  if (Number.isFinite(+zoomFactor)) zoom = clampZoom(+zoomFactor);
+  render();                                             // redraw immediately
+}
+
+document.getElementById('resetView').addEventListener('click', () => setView(45, 30, 1));
+
+/* ---------------- Test API (req 14) ----------------------------------- */
+
+window.pagoda = {
+  // Every voxel as [x, y, z, "#rrggbb"] (fresh copies each call).
+  voxels: () => SCENE.map(p => p.slice()),
+
+  setView: setView,
+
+  getView: () => ({ yaw, pitch, zoom }),
+
+  // Position of a 3D point on the canvas in CSS pixels from the top-left.
+  project(x, y, z) {
+    const { view, proj } = currentMatrices();
+    const c = transformPoint(proj, transformPoint(view, [x, y, z]));
+    return [(c[0] + 1) / 2 * CSS_W, (1 - c[1]) / 2 * CSS_H];
+  },
+
+  canvas
+};
+
+render();   // initial draw with the default view
+
+}
+main();
+</script>
+</body>
+</html>

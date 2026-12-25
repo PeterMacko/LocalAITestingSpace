@@ -1,0 +1,82 @@
+[
+ [
+  "01 window.pagoda API",
+  true,
+  "True"
+ ],
+ [
+  "02 exact voxel set (206 voxels, coordinates + colors)",
+  true,
+  "count=206 missing=0 extra=0 e.g. missing [] extra []"
+ ],
+ [
+  "03 default view yaw 45 / pitch 30 / zoom 1",
+  true,
+  "{'yaw': 45, 'pitch': 30, 'zoom': 1}"
+ ],
+ [
+  "04 clamping (pitch 5..85, zoom 0.3..4)",
+  true,
+  "{'yaw': 10, 'pitch': 85, 'zoom': 4} {'yaw': 10, 'pitch': 5, 'zoom': 0.3}"
+ ],
+ [
+  "05 canvas >= 600x450, whole pagoda visible at default view",
+  true,
+  "True"
+ ],
+ [
+  "06 up is up on screen",
+  true,
+  "[[449.9999999999998, 167.5676896643907], [449.9999999999998, 507.43231033560943]]"
+ ],
+ [
+  "07 yaw 180 mirrors left/right",
+  true,
+  "yaw0 [626.5988372093024, 273.40116279069764] yaw180 [273.40116279069764, 626.5988372093024]"
+ ],
+ [
+  "08 zoom 2 = twice as large",
+  true,
+  "span z1=250 z2=499"
+ ],
+ [
+  "09 spire top face is gold where it projects",
+  true,
+  "rgb=[241, 196, 15]"
+ ],
+ [
+  "10 top-down: roof corner green, platform corner gray",
+  true,
+  "roof=[30, 132, 73] platform=[136, 136, 136]"
+ ],
+ [
+  "11 occlusion: inside of the tier-1 ring hidden behind its red wall",
+  true,
+  "rgb=[138, 41, 31]"
+ ],
+ [
+  "12 shaded faces: top brighter than sides, two side shades",
+  true,
+  "top V=0.95 side Vs=[0.45, 0.68]"
+ ],
+ [
+  "13 setView redraws immediately",
+  true,
+  "changed"
+ ],
+ [
+  "14 mouse drag changes yaw and pitch",
+  true,
+  "{'before': {'yaw': 45, 'pitch': 30, 'zoom': 1}, 'after': {'yaw': 77.00000000000001, 'pitch': 15.999999999999996, 'zoom': 1}}"
+ ],
+ [
+  "15 wheel zooms",
+  true,
+  "[1, 1.4333294145603401]"
+ ],
+ [
+  "16 Reset view button",
+  true,
+  "{\"yaw\":45,\"pitch\":30,\"zoom\":1}"
+ ]
+]

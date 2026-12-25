@@ -1,0 +1,87 @@
+[
+ [
+  "01 board 4x4, player starts r1c1",
+  true,
+  "cells=16 player=[0, 0]"
+ ],
+ [
+  "02 treasure random, visible, never on start",
+  true,
+  "bad=0 distinct=14"
+ ],
+ [
+  "03 two phases (planning then run)",
+  true,
+  "planning UI with Run button present"
+ ],
+ [
+  "04 buttons + arrow keys build the path",
+  true,
+  "buttons='\u2192 \u2193' after keys='\u2192 \u2193 \u2192 \u2193' (expect 2 arrows each, keys may double-fire=2)"
+ ],
+ [
+  "05 no movement and no path drawn during planning",
+  true,
+  "player=[0, 0] board_text_besides_emoji=''"
+ ],
+ [
+  "06 \"Your path\" block, arrows in order, \"(no moves yet)\"",
+  true,
+  "empty='(no moves yet)' arrows='\u2192 \u2192 \u2193 \u2193 \u2190'"
+ ],
+ [
+  "07 Undo last move / Clear path",
+  true,
+  "after undo='\u2192 \u2193' after clear='(no moves yet)'"
+ ],
+ [
+  "08 \"Moves: N\" counter",
+  true,
+  "moves=5"
+ ],
+ [
+  "09 Run animates step by step (~400 ms/step)",
+  true,
+  "cells visited [(0, 1), (0, 2), (1, 2)] expected [(0, 1), (0, 2), (1, 2)]; step gaps ms [400, 400]"
+ ],
+ [
+  "10 current arrow highlighted during run",
+  true,
+  "highlight index sequence [0, 1, 2, -1]"
+ ],
+ [
+  "11 planning buttons + Run disabled while running",
+  true,
+  "disabled flags [True, True, True, True, True, True, True] moves 3->3"
+ ],
+ [
+  "12 off-board move = Bump!, stays, run continues",
+  true,
+  "bump shown=True final=[0, 1] expected=[0, 1]"
+ ],
+ [
+  "13 win when the last move ends on the treasure",
+  true,
+  "treasure=[3, 3] path=['down', 'down', 'down', 'right', 'right', 'right'] -> True"
+ ],
+ [
+  "14 stepping on treasure early does not count",
+  true,
+  "path=['down', 'down', 'right'] text has early-reason=True"
+ ],
+ [
+  "15 result text: Success!/Failed + reasons, 1-based",
+  true,
+  "wrong-cell=True empty=True (run click=ok) zero-based-text=False 1-based=True"
+ ],
+ [
+  "16 New game resets player/path, new treasure",
+  true,
+  "player=[0, 0] path='(no moves yet)' moves=0 treasures=6"
+ ],
+ [
+  "17 centered board, square cells, \ud83e\uddcd and \ud83d\udc8e",
+  true,
+  "{'center': 0.009615384615384616, 'sq': True, 'w': 72, 'h': 72}"
+ ]
+]

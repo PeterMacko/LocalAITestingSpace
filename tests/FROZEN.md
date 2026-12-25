@@ -15,3 +15,5 @@ These suites were frozen **before** the round-2 runs (repeat runs, Qwen4 on llam
 
 ## Known limitation
 - The 3D suite does **not** detect a missing depth sort in this scene: the order the voxels are listed in happens to match what is visible from the allowed camera angles. The broken version without depth sorting still passes the occlusion check.
+
+**Known gap (found 25 Dec 2026, suite unchanged):** the pagoda suite cannot read pixels from a WebGL canvas created without `preserveDrawingBuffer`, so checks 09, 11, 12 and 13 fail for correct WebGL apps.
